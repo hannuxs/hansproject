@@ -1,0 +1,27 @@
+{% load static %}<!doctype html>
+{% comment %} Halaman mode maintenance (apps/core/maintenance.py). Judul & teks diatur dari panel. {% endcomment %}
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{{ site.maintenance_title }} | HANS Project</title>
+  <meta name="theme-color" content="#fffbf5">
+  <link rel="icon" href="{% static 'img/favicon.ico' %}" sizes="48x48">
+  <link rel="stylesheet" href="{% static 'css/base.css' %}">
+  <link rel="stylesheet" href="{% static 'css/site.css' %}">
+</head>
+<body>
+  <main class="section aurora error-page maintenance-page">
+    <div class="container">
+      <span class="maintenance-icon" aria-hidden="true">{% icon "settings" %}</span>
+      <h1 class="section-title">{{ site.maintenance_title }}</h1>
+      {% if site.maintenance_message %}<div class="section-lead maintenance-text">{{ site.maintenance_message|linebreaks }}</div>{% endif %}
+      {% if until %}<p class="maintenance-until">Perkiraan selesai: <b>{{ until|date:"l, j F Y, H:i" }} WITA</b></p>{% endif %}
+      {% if site.instagram_profile_url %}
+        <p class="maintenance-contact">Ada keperluan mendesak? <a href="{{ site.instagram_profile_url }}" target="_blank" rel="noopener">DM Instagram @{{ site.instagram_username }}</a></p>
+      {% endif %}
+    </div>
+  </main>
+</body>
+</html>

@@ -79,7 +79,7 @@
     hideError();
     save();
     renderCart();
-    renderGridBadges();
+    renderGridBadges(id);
   }
 
   function totals() {
@@ -121,35 +121,70 @@
     return p.n.toLowerCase().indexOf(state.query) !== -1 || (p.k && p.k.toLowerCase() === state.query);
   }
 
-  function renderGrid() {
-    var list = data.products.filter(matches);
-    ui.grid.textContent = "";
+  // Daftar barang digambar bertahap: 48 barang pertama langsung tampil, sisanya menyusul per frame.
+  // Layar kasir cepat siap & pencarian cepat menanggapi di HP murah, tanpa beban tambahan saat barang diketuk.
+  var FIRST_BATCH = 48, NEXT_BATCH = 64, gridToken = 0;
+  function itemButton(p) {
+    var b = el("button", "pos-item");
+    b.type = "button";
+    b.setAttribute("data-id", p.id);
+    b.appendChild(el("span", "pos-item-name", p.n));
+    b.appendChild(el("span", "pos-item-price", rupiah(p.p)));
+    var badge = el("span", "pos-item-qty");
+    badge.setAttribute("aria-hidden", "true");
+    b.appendChild(badge);
+    renderGridBadge(b);
+    return b;
+  }
+  function appendItems(list, from, to) {
     var frag = document.createDocumentFragment();
-    list.slice(0, MAX_SHOWN).forEach(function (p) {
-      var b = el("button", "pos-item");
-      b.type = "button";
-      b.setAttribute("data-id", p.id);
-      b.appendChild(el("span", "pos-item-name", p.n));
-      b.appendChild(el("span", "pos-item-price", rupiah(p.p)));
-      var badge = el("span", "pos-item-qty");
-      badge.setAttribute("aria-hidden", "true");
-      b.appendChild(badge);
-      frag.appendChild(b);
-    });
+    for (var i = from; i < to; i++) frag.appendChild(itemButton(list[i]));
     ui.grid.appendChild(frag);
+  }
+  function renderGrid() {
+    var found = data.products.filter(matches);
+    var list = found.slice(0, MAX_SHOWN);
+    var token = ++gridToken;
+    ui.grid.textContent = "";
+    appendItems(list, 0, Math.min(FIRST_BATCH, list.length));
+    var next = function (from) {
+      if (token !== gridToken || from >= list.length) return;
+      appendItems(list, from, Math.min(from + NEXT_BATCH, list.length));
+      requestAnimationFrame(function () { setTimeout(function () { next(from + NEXT_BATCH); }, 0); });
+    };
+    if (list.length > FIRST_BATCH) requestAnimationFrame(function () { setTimeout(function () { next(FIRST_BATCH); }, 0); });
     ui.gridEmpty.hidden = list.length > 0;
-    ui.gridMore.hidden = list.length <= MAX_SHOWN;
-    renderGridBadges();
+    ui.gridMore.hidden = found.length <= MAX_SHOWN;
   }
 
-  function renderGridBadges() {
-    Array.prototype.forEach.call(ui.grid.children, function (b) {
-      var line = lineOf(parseInt(b.getAttribute("data-id"), 10));
-      var badge = b.lastChild;
-      badge.textContent = line ? line.qty : "";
-      b.classList.toggle("in-cart", !!line);
-      b.setAttribute("aria-label", b.firstChild.textContent + ", " + b.children[1].textContent + (line ? ", di keranjang " + line.qty : ""));
-    });
+  // Animasi kecil saat barang diketuk. Web Animations berjalan di compositor (tanpa memaksa hitung ulang
+  // tata letak seperti trik offsetWidth), jadi tetap mulus di HP murah.
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function bump(b) {
+    if (reduceMotion) return;
+    if (b.animate) {
+      b.animate([{ transform: "scale(1)" }, { transform: "scale(0.95)" }, { transform: "scale(1)" }], { duration: 250, easing: "ease-out" });
+    } else {
+      b.classList.remove("bump"); void b.offsetWidth; b.classList.add("bump");
+    }
+  }
+
+  function renderGridBadge(b) {
+    var line = lineOf(parseInt(b.getAttribute("data-id"), 10));
+    var badge = b.lastChild;
+    badge.textContent = line ? line.qty : "";
+    b.classList.toggle("in-cart", !!line);
+    b.setAttribute("aria-label", b.firstChild.textContent + ", " + b.children[1].textContent + (line ? ", di keranjang " + line.qty : ""));
+  }
+  // Tanpa id: semua tombol (setelah daftar digambar ulang). Dengan id: hanya tombol barang itu, supaya
+  // setiap ketukan tetap ringan di HP murah walau ada ratusan barang.
+  function renderGridBadges(id) {
+    if (id !== undefined) {
+      var one = ui.grid.querySelector('.pos-item[data-id="' + id + '"]');
+      if (one) renderGridBadge(one);
+      return;
+    }
+    Array.prototype.forEach.call(ui.grid.children, renderGridBadge);
   }
 
   ui.grid.addEventListener("click", function (ev) {
@@ -158,7 +193,7 @@
     var id = parseInt(b.getAttribute("data-id"), 10);
     var line = lineOf(id);
     setQty(id, (line ? line.qty : 0) + 1);
-    b.classList.remove("bump"); void b.offsetWidth; b.classList.add("bump");
+    bump(b);
   });
 
   ui.search.addEventListener("input", function () {
@@ -336,7 +371,64 @@
     save();
     openCart(false);
     renderCart(); renderGridBadges();
+    if (stampForm) stampReset(sale);
     ui.done.showModal();
+  }
+
+  /* ---------- Kartu stempel (dialog "Transaksi berhasil") ----------
+     Kasir mengetik nomor HP pelanggan -> 1 stempel untuk struk ini (server menolak bila struk sudah diberi stempel). */
+  var stampForm = data.stamp ? $("[data-stamp-form]") : null;
+  var stampSale = null;
+  if (stampForm) {
+    var stampPhone = $("[data-stamp-phone]"), stampSubmit = $("[data-stamp-submit]");
+    var stampResult = $("[data-stamp-result]"), stampRedeem = $("[data-stamp-redeem]");
+    var stampBusy = false;
+
+    var stampShow = function (text, bad) {
+      stampResult.textContent = text;
+      stampResult.classList.toggle("is-error", !!bad);
+      stampResult.hidden = !text;
+    };
+    var stampCard = function (card) {
+      if (!card) { stampRedeem.hidden = true; return ""; }
+      stampRedeem.hidden = !card.full;
+      stampRedeem.textContent = "Tukar hadiah: " + card.reward;
+      return card.stamps + "/" + card.required + " stempel. " +
+        (card.full ? "Kartu penuh, hadiah siap ditukar!" : "Kurang " + card.left + " lagi.");
+    };
+    var stampPost = function (action) {
+      if (stampBusy) return;
+      var phone = stampPhone.value.trim();
+      if (!phone) { stampShow("Isi nomor HP pelanggan dulu.", true); stampPhone.focus(); return; }
+      stampBusy = true;
+      stampSubmit.disabled = true; stampRedeem.disabled = true;
+      fetch(data.stamp.url, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "Accept": "application/json", "X-CSRFToken": tokenEl ? tokenEl.value : "" },
+        body: JSON.stringify({ action: action, phone: phone, sale: stampSale })
+      }).then(function (res) {
+        return res.json().catch(function () { return { ok: false, error: "Server sedang bermasalah (" + res.status + ")." }; });
+      }).then(function (body) {
+        stampBusy = false; stampRedeem.disabled = false;
+        if (body.login) { window.location.reload(); return; }
+        if (!body.ok) { stampSubmit.disabled = false; stampShow(body.error || "Gagal. Coba lagi.", true); return; }
+        if (action === "tambah") stampSubmit.textContent = "Diberikan"; else stampSubmit.disabled = false;
+        stampShow((body.message ? body.message + " " : "") + stampCard(body.card), false);
+      }).catch(function () {
+        stampBusy = false; stampSubmit.disabled = false; stampRedeem.disabled = false;
+        stampShow("Internet terputus. Coba lagi.", true);
+      });
+    };
+    stampForm.addEventListener("submit", function (ev) { ev.preventDefault(); stampPost("tambah"); });
+    stampRedeem.addEventListener("click", function () {
+      if (window.confirm("Tukar hadiah \"" + data.stamp.reward + "\" sekarang? Stempel berkurang " + data.stamp.required + ".")) stampPost("tukar");
+    });
+    var stampReset = function (sale) {
+      stampSale = sale.id || null;
+      stampPhone.value = ""; stampSubmit.disabled = false; stampSubmit.textContent = "+1 stempel";
+      stampRedeem.hidden = true; stampShow("");
+    };
   }
 
   /* Dialog ditutup (tombol "Transaksi baru", Esc, atau tombol kembali HP): siap transaksi berikutnya. */

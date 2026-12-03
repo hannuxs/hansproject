@@ -5,9 +5,17 @@
   <p class="eyebrow">{{ w.label }}</p>
   <h1 class="akun-title" id="f-title">{{ jenis.nama }}</h1>
   {% if jenis.keterangan %}<p class="akun-lead">{{ jenis.keterangan }}</p>{% endif %}
-  <p class="alert" role="note">{% icon "info" %}<span>Isi sesuai KTP/KK. Pengurus mencocokkan data Anda sebelum surat diterbitkan. Setelah dikirim, <b>simpan kode lacak</b> yang muncul.</span></p>
+  {% if by_nik %}
+    <p class="alert" role="note">{% icon "info" %}<span>Cukup isi <b>NIK</b> dan <b>tanggal lahir</b>: nama, alamat, dan data lain diambil dari data warga {{ w.short_label }}. Pengurus memeriksa sebelum surat diterbitkan. Setelah dikirim, <b>simpan kode lacak</b> yang muncul.</span></p>
+  {% elif not_found %}
+    <p class="alert" role="status">{% icon "info" %}<span>NIK tersebut belum ada di data warga {{ w.short_label }}. Lengkapi data di bawah sesuai KTP/KK; pengurus akan mencocokkannya sebelum surat diterbitkan.</span></p>
+  {% else %}
+    <p class="alert" role="note">{% icon "info" %}<span>Isi sesuai KTP/KK. Pengurus mencocokkan data Anda sebelum surat diterbitkan. Setelah dikirim, <b>simpan kode lacak</b> yang muncul.</span></p>
+  {% endif %}
   <form method="post" class="akun-form" novalidate>
     {% csrf_token %}
+    {% if manual_step %}<input type="hidden" name="langkah" value="isi-sendiri">{% endif %}
+    {% if form.non_field_errors %}<p class="alert alert-error" role="alert">{% icon "alert" %}<span>{% for e in form.non_field_errors %}{{ e }} {% endfor %}</span></p>{% endif %}
     {% for field in form.visible_fields %}
       {% if field.name == "website" %}
         <div class="hp-field" aria-hidden="true"><label for="{{ field.auto_id }}">Jangan diisi</label>{{ field }}</div>

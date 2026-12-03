@@ -1,0 +1,49 @@
+/* Kartu stempel: dipakai di menu Stempel kasir, halaman pelanggan (QR), dan panel pemilik toko. */
+.stamp-card {
+  display: grid; gap: 12px; padding: 16px; text-align: left; background: var(--white);
+  box-shadow: inset 0 0 0 1px var(--line);
+  clip-path: polygon(0 0, calc(100% - var(--cut-sm)) 0, 100% var(--cut-sm), 100% 100%, var(--cut-sm) 100%, 0 calc(100% - var(--cut-sm)));
+}
+.stamp-card.is-full { box-shadow: inset 0 0 0 2px var(--orange); background: var(--cream-2); }
+.stamp-card-head { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 0.9rem; color: var(--muted); }
+.stamp-card-head b { color: var(--maroon); }
+.stamp-slots { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.stamp-slot {
+  display: grid; place-items: center; aspect-ratio: 1; border-radius: 50%; max-width: 56px; width: 100%; justify-self: center;
+  border: 2px dashed var(--line-strong); color: var(--muted); font-size: 0.8rem; font-weight: 700;
+}
+.stamp-slot.is-on { border: 0; background: var(--grad-deep); color: var(--white); }
+.stamp-slot .icon { width: 55%; height: 55%; }
+.stamp-card-msg { display: flex; gap: 6px; align-items: flex-start; font-size: 0.95rem; }
+.stamp-card-msg .icon { flex: none; margin-top: 3px; color: var(--orange-dark); }
+.stamp-offer { font-size: 1.05rem; }
+.stamp-offer b { color: var(--maroon); }
+.stamp-terms { white-space: pre-line; }
+.stamp-switch .pos-link { color: var(--orange-dark); }
+.stamp-actions { display: grid; grid-template-columns: minmax(124px, auto) minmax(0, 1fr); gap: 10px; }
+.stamp-actions select { min-height: 48px; padding: 0 12px; border: 1px solid var(--line-strong); background: var(--white); font: inherit; }
+.stamp-redeem { --btn-bg: var(--green); }
+
+/* Poster QR (panel pemilik -> Cetak poster). */
+.poster-page { background: var(--cream); color: var(--ink); }
+.poster-tools { display: flex; justify-content: center; gap: 10px; padding: 16px; }
+.poster {
+  width: min(560px, 100% - 32px); margin: 0 auto 32px; padding: 36px 28px; display: grid; gap: 16px; text-align: center;
+  background: var(--white); box-shadow: inset 0 0 0 3px var(--maroon);
+}
+.poster-store { font-size: 1.1rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--orange-dark); }
+.poster-title { font-size: 2.6rem; font-weight: 800; line-height: 1.05; color: var(--maroon); }
+.poster-offer { font-size: 1.35rem; line-height: 1.35; }
+.poster-offer b { color: var(--maroon); }
+.poster-qr svg { display: block; width: min(300px, 100%); height: auto; aspect-ratio: 1; margin-inline: auto; shape-rendering: crispEdges; }
+.poster-steps { margin: 0 auto; padding-left: 1.4em; text-align: left; font-size: 1.1rem; display: grid; gap: 4px; }
+.poster-terms { font-size: 0.95rem; color: var(--muted); }
+.poster-url { font-size: 0.85rem; color: var(--muted); word-break: break-all; }
+@media print {
+  @page { size: A5 portrait; margin: 10mm; }
+  .poster-page { background: #fff; }
+  .poster-tools { display: none; }
+  .poster { width: 100%; margin: 0; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}
+.stamp-qr { display: grid; place-items: center; margin: 4px 0; padding: 10px; background: var(--white); box-shadow: inset 0 0 0 1px var(--line); }
+.stamp-qr svg { display: block; width: 200px; max-width: 100%; height: auto; aspect-ratio: 1; shape-rendering: crispEdges; }

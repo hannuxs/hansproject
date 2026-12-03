@@ -1,0 +1,56 @@
+{% extends "kasir/base.html" %}
+{% load static %}
+{% block title %}Kartu stempel — {{ store.name }}{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{% static 'css/stempel.css' %}">{% endblock %}
+{% block body %}
+<div class="k-wrap">
+  <p class="k-back"><a href="{% url 'kasir:pos' %}">{% icon "arrow-right" "icon-sm flip" %}<span>Kembali ke kasir</span></a></p>
+  <div class="k-card glass k-card-wide">
+    <p class="k-eyebrow">{{ store.name }}</p>
+    <h1 class="k-title">Kartu stempel</h1>
+    {% if not program %}
+      <p class="k-muted">Kartu stempel belum diaktifkan. Pemilik toko bisa mengaktifkannya di hansproject.app, menu <b>Kartu stempel</b>.</p>
+    {% else %}
+      <p class="k-muted">{{ program.stamps_required }} stempel = <b>{{ program.reward }}</b>. Batas {{ program.max_per_day }} stempel per nomor per hari.</p>
+      {% if message %}<p class="alert alert-success" role="status">{% icon "check" %}<span>{{ message }}</span></p>{% endif %}
+      {% if error %}<p class="alert alert-error" role="alert">{% icon "alert" %}<span>{{ error }}</span></p>{% endif %}
+
+      <form method="post" class="k-form stamp-lookup">
+        {% csrf_token %}
+        <div class="field">
+          <label class="field-label" for="stamp-hp">Nomor HP pelanggan</label>
+          <input id="stamp-hp" name="hp" type="tel" inputmode="tel" autocomplete="off" maxlength="20" placeholder="08xxxxxxxxxx" value="{{ hp }}" required{% if not hp %} autofocus{% endif %}>
+        </div>
+        <button class="btn btn-ghost btn-block" type="submit" name="aksi" value="cek">{% icon "search" %}<span>Cek kartu</span></button>
+      </form>
+
+      {% if phone_ok %}
+        {% if card_status %}
+          {% include "kasir/_kartu_stempel.html" with cs=card_status %}
+        {% else %}
+          <p class="k-note">Nomor ini belum punya stempel. Beri stempel pertama di bawah.</p>
+        {% endif %}
+
+        <form method="post" class="stamp-actions">
+          {% csrf_token %}
+          <input type="hidden" name="hp" value="{{ hp }}">
+          <label class="visually-hidden" for="stamp-n">Jumlah stempel</label>
+          <select id="stamp-n" name="jumlah">
+            {% for n in max_per_action_range %}<option value="{{ n }}">{{ n }} stempel</option>{% endfor %}
+          </select>
+          <button class="btn" type="submit" name="aksi" value="tambah">{% icon "plus" %}<span>Beri stempel</span></button>
+        </form>
+        {% if card_status.full %}
+          <form method="post" data-confirm="Tukar hadiah &quot;{{ program.reward }}&quot; sekarang? Stempel berkurang {{ program.stamps_required }}.">
+            {% csrf_token %}
+            <input type="hidden" name="hp" value="{{ hp }}">
+            <button class="btn btn-block stamp-redeem" type="submit" name="aksi" value="tukar">{% icon "sparkles" %}<span>Tukar hadiah: {{ program.reward }}</span></button>
+          </form>
+        {% endif %}
+      {% endif %}
+      <p class="k-note">Tip: setelah transaksi berhasil, stempel bisa langsung diberikan dari layar kasir (1 stempel per struk).</p>
+    {% endif %}
+  </div>
+</div>
+<script src="{% static 'js/kasir.js' %}" defer></script>
+{% endblock %}

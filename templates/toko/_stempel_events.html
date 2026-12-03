@@ -1,0 +1,20 @@
+<div class="table-wrap scroll-hint-x">
+  <table class="data-table">
+    <thead><tr><th scope="col">Waktu</th>{% if show_card %}<th scope="col">Nomor HP</th>{% endif %}<th scope="col">Kejadian</th><th scope="col" class="num">Stempel</th><th scope="col">Oleh</th></tr></thead>
+    <tbody>
+      {% for e in events %}
+        <tr>
+          <td class="muted">{{ e.created_at|date:"j M Y, H:i" }}</td>
+          {% if show_card %}<td><a href="{% url 'toko:stempel-kartu' store.subdomain e.card_id %}">{{ e.card.phone_display }}</a></td>{% endif %}
+          <td>
+            {{ e.get_kind_display }}{% if e.reward %}: {{ e.reward }}{% endif %}
+            {% if e.sale %}<br><a class="small" href="{% url 'toko:transaksi-detail' store.subdomain e.sale_id %}">Struk {{ e.sale.number }}</a>{% endif %}
+            {% if e.note %}<br><span class="muted small">{{ e.note }}</span>{% endif %}
+          </td>
+          <td class="num">{% if e.amount > 0 %}+{% endif %}{{ e.amount }}</td>
+          <td class="muted">{{ e.by|default:"–" }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

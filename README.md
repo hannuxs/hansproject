@@ -153,7 +153,7 @@ Setelah masuk dengan Google untuk **pertama kali**, pelanggan melihat **popup** 
 | **Chat Pelanggan** | Obrolan dari menu **Chat** di akun pelanggan: balas dengan teks/gambar, balas pesan tertentu, dan **Tandai selesai & tutup obrolan**. Saringan *Perlu dibalas* menampilkan obrolan yang menunggu balasan |
 | **Pengumuman Pelanggan** | Pengumuman di Dashboard akun pelanggan: judul, isi, jenis (Informasi/Penting/Promo), **jadwal mulai & berhenti**, dan saklar *aktif* untuk mematikan seketika. Pelanggan tidak bisa menutupnya. Bila tidak ada pengumuman aktif, ruangnya tidak tampil |
 | **Daftar Pelanggan** | Akun yang masuk dengan Google. Bisa dinonaktifkan (diblokir) atau dihapus atas permintaan pelanggan |
-| **Pengaturan Umum** | Username Instagram (untuk DM), email, jam kerja, media sosial, rekening & QRIS, judul utama, pengumuman, SEO, **versi S&K / Kebijakan Privasi** |
+| **Pengaturan Umum** | **Mode maintenance** (judul & teks halaman perbaikan, perkiraan selesai, berlaku untuk website utama saja atau termasuk kasir toko; panel & admin yang sudah masuk tetap bisa membuka website), username Instagram (untuk DM), email, jam kerja, media sosial, rekening & QRIS, judul utama, pengumuman, SEO, **versi S&K / Kebijakan Privasi** |
 | **Keamanan Akun** | Ganti password, status 2FA |
 | **Riwayat Perubahan** | Siapa mengubah apa dan kapan |
 
@@ -204,9 +204,10 @@ Satu aplikasi melayani semua toko, di port yang sama (8432). Toko dikenali dari 
 
 | Alamat | Untuk siapa | Isi |
 |---|---|---|
-| `hansproject.app/akun/toko/<nama>/` | **Pemilik toko** (login Google) | Ringkasan, Barang & kategori, Kasir (akun & perangkat yang masuk), Halaman toko (template, warna, barang unggulan, pratinjau, terbitkan), Transaksi (batalkan transaksi), Laporan (unduh CSV/Excel), Pengaturan struk & status toko, Perpanjang |
-| `<nama>.hansproject.app/kasir/` | **Kasir** (nama pengguna + PIN 6 angka buatan pemilik) | Layar kasir, cetak struk, riwayat hari ini |
+| `hansproject.app/akun/toko/<nama>/` | **Pemilik toko** (login Google) | Ringkasan, Barang & kategori, Kasir (akun & perangkat yang masuk), Halaman toko (template, warna, barang unggulan, pratinjau, terbitkan), Transaksi (batalkan transaksi), Laporan (unduh CSV/Excel), **Kartu stempel** (pengaturan, QR & poster, kartu pelanggan, koreksi), Pengaturan struk & status toko, Perpanjang |
+| `<nama>.hansproject.app/kasir/` | **Kasir** (nama pengguna + PIN 6 angka buatan pemilik) | Layar kasir, cetak struk, riwayat hari ini, beri stempel / tukar hadiah (`/kasir/stempel/`) |
 | `<nama>.hansproject.app/` | Umum | **Halaman toko** yang diterbitkan pemilik (boleh muncul di Google); sebelum terbit: “segera hadir” (tidak diindeks) |
+| `<nama>.hansproject.app/stempel/` | Pembeli toko (dari QR) | Isi nomor HP → lihat jumlah stempel & hadiah. Nomor diingat di browser itu (tidak diindeks) |
 
 **Alur:**
 1. Pelanggan memesan Paket Tunas/Tumbuh dan memilih **alamat toko** (3–30 huruf kecil/angka/minus; nama seperti `www`, `admin`, `kasir` ditolak; nama yang sedang dipesan orang lain juga dikunci).
@@ -252,6 +253,8 @@ SIM adalah solusi umum untuk instansi dan organisasi; bidang lain (kesehatan, pe
 3. `update.bat` ikut memperbarui paket pembaca foto bila sudah terpasang. Tanpa mesin pembaca, foto tetap tersimpan dan formulir diisi manual sambil melihat gambarnya.
 
 KK dibaca mengikuti **struktur tabel KK Dukcapil** (sudut tabel dicari, perspektif diluruskan, garis baris & kolom dideteksi, setiap teks dipasangkan ke selnya; sel penting yang kosong dibaca ulang) dan hasilnya **langsung mengisi formulir KK beserta semua anggota** (biasanya 7–15 detik). Pengurus mencocokkan dengan gambar di sebelahnya, membetulkan bila perlu, lalu menekan Simpan; data tidak pernah tersimpan tanpa diperiksa. Nama kepala keluarga tidak diketik: otomatis dari anggota yang hubungannya *Kepala Keluarga*. Hasil terbaik: foto seluruh lembar KK, terang dan tajam (boleh tegak atau mendatar). Hanya satu dokumen dibaca pada satu waktu supaya server tetap ringan.
+
+**Pengajuan surat online dengan NIK:** di Pengaturan instansi ada 3 pilihan: *NIK & tanggal lahir dulu, bila belum terdaftar isi sendiri* (bawaan), *cukup NIK* (hanya warga di Data warga), atau *isi sendiri* (cara lama). Dengan NIK, identitas (nama, tempat/tanggal lahir, alamat, dll.) diambil dari Data warga di server dan **tidak pernah ditampilkan ke pengaju**; warga hanya mengisi keperluan & isian khusus surat. Pencocokan wajib NIK + tanggal lahir yang sama persis, pesan gagalnya netral, dan dibatasi 8 percobaan/jam per pengaju. Pengaturan menampilkan berapa warga yang sudah bisa dicocokkan; surat yang identitasnya diambil otomatis diberi tanda untuk pengurus.
 
 **Privasi:** data warga hanya bisa dibuka pengurus wilayah itu sendiri. Wilayah di atasnya (RW/kelurahan/kecamatan) hanya melihat **angka rekap** dan surat yang dikirim untuk “diketahui”. Panel pengelola juga **tidak** menampilkan data warga. Foto KK/KTP, tanda tangan, dan cap disimpan di folder pribadi tanpa alamat publik.
 

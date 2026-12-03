@@ -14,7 +14,17 @@ from apps.core.images import ImageRule, process_image
 
 from . import palette, services, subdomains
 from .cashier_auth import set_pin
-from .models import MAX_PRICE, Cashier, Category, Product, Store, StoreHighlight, StorePage, Subscription
+from .models import (
+    MAX_PRICE,
+    Cashier,
+    Category,
+    Product,
+    StampProgram,
+    Store,
+    StoreHighlight,
+    StorePage,
+    Subscription,
+)
 
 WEAK_PINS = {"123456", "654321", "012345", "123123", "121212", "112233", "098765", "111222"}
 
@@ -528,3 +538,35 @@ class HighlightForm(forms.ModelForm):
         if commit:
             item.save()
         return item
+
+
+class StampProgramForm(forms.ModelForm):
+    """Pengaturan kartu stempel (hanya pemilik toko)."""
+
+    class Meta:
+        model = StampProgram
+        fields = ["is_active", "stamps_required", "reward", "terms", "max_per_day"]
+        widgets = {
+            "terms": forms.Textarea(attrs={"rows": 2, "maxlength": 240}),
+            "stamps_required": forms.NumberInput(attrs={"min": 2, "max": 30}),
+            "max_per_day": forms.NumberInput(attrs={"min": 1, "max": 20}),
+        }
+
+    def clean_reward(self):
+        value = clean_text(self.cleaned_data["reward"])
+        if not value:
+            raise ValidationError("Isi hadiahnya, misalnya Gratis 1 Kopi Susu.")
+        return value
+
+    def clean_terms(self):
+        return clean_text(self.cleaned_data["terms"])
+
+
+class StampAdjustForm(forms.Form):
+    """Koreksi jumlah stempel satu kartu oleh pemilik (mis. salah input kasir)."""
+
+    stamps = forms.IntegerField(label="Jumlah stempel sekarang", min_value=0, max_value=999)
+    note = forms.CharField(label="Alasan (opsional)", max_length=200, required=False)
+
+    def clean_note(self):
+        return clean_text(self.cleaned_data["note"])

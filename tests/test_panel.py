@@ -143,7 +143,7 @@ class CrudTests(SeededTestCase):
     def test_settings_instagram_username_updates_site(self):
         site = SiteSettings.load()
         data = {f: getattr(site, f) for f in [
-            "hero_title", "hero_subtitle", "seo_title", "seo_description",
+            "hero_title", "hero_subtitle", "seo_title", "seo_description", "maintenance_title", "maintenance_scope",
         ]}
         data.update({"instagram_username": "@toko.hans", "legal_version": "2026-11-19", "rekening-TOTAL_FORMS": "0", "rekening-INITIAL_FORMS": "0"})
         r = self.client.post(reverse("panel:pengaturan"), data)

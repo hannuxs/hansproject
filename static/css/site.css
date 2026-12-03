@@ -632,3 +632,17 @@ html.hide-tech .tech, html:not(.js):has(.tech-toggle input:not(:checked)) .tech 
 /* Footer 4 kolom */
 @media (min-width: 760px) { .footer-grid { grid-template-columns: 1fr 1fr; } }
 @media (min-width: 1000px) { .footer-grid { grid-template-columns: 1.4fr 1fr 1fr 1fr; } }
+
+/* Mode maintenance: halaman untuk pengunjung & pita untuk admin. */
+.maintenance-icon {
+  display: grid; place-items: center; width: 72px; height: 72px; margin: 0 auto 18px;
+  background: var(--grad-deep); color: var(--white);
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+}
+.maintenance-icon .icon { width: 34px; height: 34px; }
+.maintenance-text { display: grid; gap: 0.7em; max-width: 60ch; margin-inline: auto; }
+.maintenance-page { min-height: 100vh; min-height: 100dvh; }
+.maintenance-until { margin-top: 18px; color: var(--muted); }
+.maintenance-contact { margin-top: 14px; font-size: 0.9375rem; color: var(--muted); }
+.maintenance-bar { background: var(--night); color: var(--gold); }
+.maintenance-bar a { color: var(--white); }

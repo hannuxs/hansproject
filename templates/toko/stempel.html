@@ -1,0 +1,83 @@
+{% extends "toko/base.html" %}
+{% load static %}
+{% block head_extra %}{{ block.super }}<link rel="stylesheet" href="{% static 'css/stempel.css' %}">{% endblock %}
+{% comment %}
+  Kartu stempel toko: pengaturan (hanya pemilik), QR untuk pelanggan, daftar kartu, riwayat terbaru.
+{% endcomment %}
+{% block toko %}
+<div class="toko-cols">
+  <section class="akun-card glass" aria-labelledby="stempel-title">
+    <h2 id="stempel-title">{% icon "star" %} Kartu stempel</h2>
+    <p class="muted">Pelanggan mengumpulkan stempel setiap belanja. Kasir memberi stempel dengan nomor HP pelanggan; bila kartu penuh, pelanggan menukar hadiah di kasir.</p>
+    <form method="post" class="akun-form" novalidate>
+      {% csrf_token %}
+      {% if form.non_field_errors %}<div class="alert alert-error" role="alert">{% icon "alert" %}<div>{{ form.non_field_errors }}</div></div>{% endif %}
+      {% for field in form.visible_fields %}{{ field.as_field_group }}{% endfor %}
+      {% if store.can_edit %}
+        <div class="akun-actions"><button class="btn" type="submit">{% icon "check" %}<span>Simpan</span></button></div>
+      {% endif %}
+    </form>
+  </section>
+
+  <section class="akun-card glass" aria-labelledby="qr-title">
+    <h2 id="qr-title">{% icon "qr" %} QR untuk pelanggan</h2>
+    {% if program %}
+      {% if not program.is_active %}<p class="alert" role="status">{% icon "info" %}<span>Kartu stempel sedang <b>mati</b>. Pelanggan yang memindai QR melihat pesan "belum tersedia".</span></p>{% endif %}
+      <div class="qr-box stamp-qr">{{ qr }}</div>
+      <p class="muted small">Pelanggan memindai QR ini, mengisi nomor HP, lalu melihat stempelnya. Alamat: <a href="{{ public_url }}" target="_blank" rel="noopener">{{ public_url }}</a></p>
+      <div class="akun-actions">
+        <a class="btn btn-sm" href="{% url 'toko:stempel-poster' store.subdomain %}" target="_blank" rel="noopener">{% icon "printer" %}<span>Cetak poster QR</span></a>
+      </div>
+      <div class="toko-stats compact">
+        <div class="stat"><span>Pelanggan</span><b>{{ stats.n|default:0 }}</b></div>
+        <div class="stat"><span>Stempel diberikan</span><b>{{ stats.given|default:0 }}</b></div>
+        <div class="stat"><span>Hadiah ditukar</span><b>{{ stats.redeemed|default:0 }}</b></div>
+      </div>
+    {% else %}
+      <p class="empty">Isi pengaturan di samping lalu simpan. QR dan poster muncul di sini.</p>
+    {% endif %}
+  </section>
+</div>
+
+{% if program %}
+<section class="akun-card glass" aria-labelledby="kartu-title">
+  <div class="card-head"><h2 id="kartu-title">{% icon "users" %} Kartu pelanggan ({{ page.paginator.count }})</h2></div>
+  <form method="get" class="filter-bar" role="search">
+    <div class="field"><label class="field-label" for="q">Cari nomor HP</label><input id="q" type="search" name="q" value="{{ q }}" inputmode="tel" placeholder="Contoh: 0812 atau 7890"></div>
+    <button class="btn btn-sm" type="submit">{% icon "search" %}<span>Cari</span></button>
+  </form>
+  {% if page.object_list %}
+    <div class="table-wrap scroll-hint-x">
+      <table class="data-table">
+        <thead><tr><th scope="col">Nomor HP</th><th scope="col" class="num">Stempel</th><th scope="col" class="num">Total diterima</th><th scope="col" class="num">Hadiah ditukar</th><th scope="col">Stempel terakhir</th></tr></thead>
+        <tbody>
+          {% for c in page.object_list %}
+            <tr>
+              <td><a href="{% url 'toko:stempel-kartu' store.subdomain c.pk %}"><b>{{ c.phone_display }}</b></a></td>
+              <td class="num">{{ c.stamps }} / {{ required }}{% if c.stamps >= required %} <span class="status status-ok">Siap tukar</span>{% endif %}</td>
+              <td class="num">{{ c.total_stamps }}</td>
+              <td class="num">{{ c.rewards_redeemed }}</td>
+              <td class="muted">{{ c.last_stamp_at|date:"j M Y, H:i"|default:"–" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "toko/_pager.html" %}
+  {% elif q %}
+    <p class="empty">Tidak ada nomor yang cocok.</p>
+  {% else %}
+    <p class="empty">Belum ada pelanggan yang mendapat stempel.</p>
+  {% endif %}
+</section>
+
+<section class="akun-card glass" aria-labelledby="riwayat-title">
+  <h2 id="riwayat-title">{% icon "history" %} Riwayat terbaru</h2>
+  {% if events %}
+    {% include "toko/_stempel_events.html" with events=events show_card=True %}
+  {% else %}
+    <p class="empty">Belum ada riwayat.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

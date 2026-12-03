@@ -90,6 +90,12 @@ Semua halaman warga `no-store` + `noindex` dan diblokir di `robots.txt`.
   (tidak pernah tersimpan otomatis). Teks mentah OCR tidak ditampilkan.
 - **Kepala keluarga** tidak diketik: `KartuKeluarga.kepala_nama` diisi otomatis dari anggota yang
   hubungannya "Kepala Keluarga" (`services.sync_kepala`); satu KK hanya boleh punya satu kepala keluarga.
+- **Pengajuan online dengan NIK** (`Wilayah.mode_pengajuan`: `nik_manual` bawaan, `nik`, `manual`): langkah 1 hanya NIK +
+  tanggal lahir + keperluan + kolom khusus + kontak (`surat_identitas_form_class`); `services.verify_penduduk` = warga aktif
+  dengan NIK DAN tanggal lahir sama persis; identitas diambil `prefill_from_penduduk` di server (`Surat.diisi_otomatis`),
+  tidak pernah dikirim balik ke pengaju (lacak tetap tersamar). Tidak cocok: mode `nik` = pesan netral (NIK tak
+  terdaftar & tanggal salah tidak dibedakan); `nik_manual` = langkah 2 formulir lengkap (`langkah=isi-sendiri`,
+  ditolak di mode `nik`). Batas 8 POST/jam per IP-hash.
 - **Hapus surat**: surat terbit/ditolak/dibatalkan bisa dihapus pengurus; QR & kode lacaknya langsung
   tidak berlaku. Nomor urut tidak dipakai ulang (`Wilayah.nomor_terakhir`/`nomor_tahun`). Unggah maks. 6 MB (`SIM_SCAN_MAX_BYTES`); `static/js/sim.js` mengecilkan foto
   di HP sebelum dikirim. Gambar di-re-encode (EXIF/lokasi dibuang) dan disimpan di `PRIVATE_MEDIA_ROOT/sim/`.

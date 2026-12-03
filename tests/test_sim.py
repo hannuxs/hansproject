@@ -344,13 +344,74 @@ class PublicLetterTests(PrivateMediaMixin, SeededTestCase):
         self.assertEqual(self.submit(setuju="").status_code, 400)
         self.assertEqual(self.submit(website="http://spam").status_code, 400)
         self.assertEqual(Surat.objects.count(), 0)
-        self.submit(nik="3201010101900002")
-        self.assertIsNone(Surat.objects.get().penduduk)  # tidak cocok: pengurus diberi tanda
+        # Mode bawaan (NIK dulu): NIK belum terdaftar -> langkah isi sendiri, isian yang sudah diketik dibawa.
+        r = self.submit(nik="3201010101900002")
+        self.assertContains(r, "belum ada di data warga")
+        self.assertContains(r, 'name="langkah" value="isi-sendiri"')
+        self.assertContains(r, 'value="3201010101900002"')
+        self.assertEqual(Surat.objects.count(), 0)
+        r = self.submit(nik="3201010101900002", langkah="isi-sendiri")
+        self.assertEqual(r.status_code, 302)
+        s = Surat.objects.get()
+        self.assertIsNone(s.penduduk)  # tidak cocok: pengurus diberi tanda
+        self.assertFalse(s.diisi_otomatis)
 
     def test_rate_limited(self):
-        for _ in range(5):
+        for _ in range(8):
             self.submit()
         self.assertEqual(self.submit().status_code, 429)
+
+    def ajukan_nik(self, **extra):
+        data = {"nik": NIK, "tanggal_lahir": "1990-01-01", "keperluan": "Melamar kerja", "x_alamat_domisili": "Jl. Melati 1",
+                "x_sejak": "Januari 2020", "kontak": "0812", "setuju": "on", "website": ""}
+        data.update(extra)
+        return self.client.post(reverse("warga:ajukan", args=[self.w.kode, "domisili"]), data)
+
+    def test_nik_mode_takes_identity_from_data_warga(self):
+        page = self.client.get(reverse("warga:ajukan", args=[self.w.kode, "domisili"]))
+        self.assertContains(page, "NIK orang yang dibuatkan surat")
+        self.assertNotContains(page, "Nama lengkap")  # identitas tidak diketik
+        self.assertContains(self.client.get(self.w.public_path), "Siapkan <b>NIK</b>")
+        r = self.ajukan_nik()
+        self.assertEqual(r.status_code, 302)
+        s = Surat.objects.get()
+        self.assertEqual((s.nama, s.nik, s.penduduk, s.diisi_otomatis), ("SITI AMINAH", NIK, self.person, True))
+        self.assertEqual((s.data["jenis_kelamin"], s.data["keperluan"], s.data["alamat_domisili"]), ("P", "Melamar kerja", "Jl. Melati 1"))
+        self.assertIn("JL. MELATI 1", s.data["alamat"])  # dari KK
+        lacak = self.client.get(r["Location"])
+        self.assertNotContains(lacak, "SITI AMINAH")  # pengaju hanya melihat nama tersamar
+        self.assertContains(lacak, "S*** A*****")
+        login_member(self.client, self.owner)
+        self.assertContains(self.client.get(reverse("sim:surat-detail", args=[self.w.kode, s.pk])), "Diambil otomatis dari Data warga")
+
+    def test_wrong_birth_date_never_reveals_data(self):
+        r = self.ajukan_nik(tanggal_lahir="1991-02-02")  # NIK benar, tanggal lahir salah
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "belum ada di data warga")
+        self.assertNotContains(r, "SITI AMINAH")
+        self.assertEqual(Surat.objects.count(), 0)
+
+    def test_strict_nik_mode_rejects_unregistered(self):
+        Wilayah.objects.filter(pk=self.w.pk).update(mode_pengajuan=Wilayah.MODE_NIK)
+        r = self.ajukan_nik(nik="3201010101900002")
+        self.assertContains(r, "tidak cocok dengan data warga", status_code=400)
+        self.assertNotContains(r, 'value="isi-sendiri"', status_code=400)
+        # Langkah isi sendiri tidak bisa dipaksa lewat POST pada mode ketat.
+        self.assertEqual(self.submit(nik="3201010101900002", langkah="isi-sendiri").status_code, 400)
+        self.assertEqual(Surat.objects.count(), 0)
+        self.assertEqual(self.ajukan_nik().status_code, 302)
+
+    def test_manual_mode_and_readiness(self):
+        Wilayah.objects.filter(pk=self.w.pk).update(mode_pengajuan=Wilayah.MODE_MANUAL)
+        self.assertContains(self.client.get(reverse("warga:ajukan", args=[self.w.kode, "domisili"])), "Nama lengkap")
+        r = self.submit(nik="3201010101900002")
+        self.assertEqual(r.status_code, 302)
+        self.assertFalse(Surat.objects.get().diisi_otomatis)
+        login_member(self.client, self.owner)
+        Penduduk.objects.create(wilayah=self.w, kk=self.person.kk, nama="TANPA NIK")
+        page = self.client.get(reverse("sim:pengaturan", args=[self.w.kode]))
+        self.assertContains(page, "<b>1 dari 2</b>")
+        self.assertContains(page, "Masih 1 warga tanpa NIK")
 
     def test_unknown_tokens_and_offline_letters(self):
         self.assertEqual(self.client.get(reverse("warga:lacak", args=["x" * 24])).status_code, 404)

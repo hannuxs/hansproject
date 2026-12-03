@@ -108,7 +108,9 @@ body.k-page, body.pos-body {
   border: 0; background: var(--glass-strong); color: var(--ink); text-align: left; font: inherit; cursor: pointer;
   box-shadow: inset 0 0 0 1px var(--line); -webkit-tap-highlight-color: transparent;
   clip-path: polygon(0 0, calc(100% - var(--cut-sm)) 0, 100% var(--cut-sm), 100% 100%, var(--cut-sm) 100%, 0 calc(100% - var(--cut-sm)));
-  transition: box-shadow 0.15s, transform 0.1s;
+  /* Hanya transform yang dianimasikan (di compositor). Transisi box-shadow dihapus: tiap frame-nya dihitung
+     ulang di thread utama dan membuat ketukan tersendat di HP murah. */
+  transition: transform 0.1s;
 }
 .pos-item:hover { box-shadow: inset 0 0 0 2px var(--orange-light); }
 .pos-item:focus-visible { outline: 3px solid var(--maroon); outline-offset: -3px; }
@@ -231,3 +233,12 @@ body.k-page, body.pos-body {
 .pos-done-icon .icon { width: 30px; height: 30px; }
 .pos-done-change { font-size: 1.2rem; }
 .pos-done-change b { display: block; font-size: 2rem; color: #0f5c37; }
+
+/* Stempel di dialog "Transaksi berhasil" */
+.pos-stamp { display: grid; gap: 8px; padding: 12px; text-align: left; background: var(--white); box-shadow: inset 0 0 0 1px var(--line); }
+.pos-stamp label { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9rem; font-weight: 700; }
+.pos-stamp-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.pos-stamp-row input { min-height: 44px; padding: 0 10px; border: 1px solid var(--line-strong); font: inherit; min-width: 0; }
+.pos-stamp-result { font-size: 0.9rem; color: var(--green-dark); }
+.pos-stamp-result.is-error { color: #b91c1c; }
+.pos-stamp .stamp-redeem { --btn-bg: var(--green); }

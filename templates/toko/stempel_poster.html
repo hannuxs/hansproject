@@ -1,0 +1,34 @@
+{% load static %}<!doctype html>
+{% comment %}
+  Poster QR kartu stempel (A4/A5, dicetak dari browser) untuk ditempel di meja kasir.
+{% endcomment %}
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Poster kartu stempel — {{ store.name }}</title>
+  <link rel="stylesheet" href="{% static 'css/base.css' %}">
+  <link rel="stylesheet" href="{% static 'css/stempel.css' %}">
+  <script src="{% static 'js/struk.js' %}" defer></script>
+</head>
+<body class="poster-page">
+  <div class="poster-tools">
+    <a class="btn btn-sm btn-ghost" href="{{ back_url }}">{% icon "arrow-right" "icon-sm flip" %}<span>Kembali</span></a>
+    <button class="btn btn-sm" type="button" data-print>{% icon "printer" %}<span>Cetak poster</span></button>
+  </div>
+  <main class="poster">
+    <p class="poster-store">{{ store.name }}</p>
+    <h1 class="poster-title">Kartu Stempel</h1>
+    <p class="poster-offer">Kumpulkan <b>{{ program.stamps_required }} stempel</b>,<br>dapatkan <b>{{ program.reward }}</b></p>
+    <div class="poster-qr">{{ qr }}</div>
+    <ol class="poster-steps">
+      <li>Pindai QR dengan kamera HP</li>
+      <li>Isi nomor HP Anda</li>
+      <li>Sebutkan nomor HP ke kasir setiap belanja</li>
+    </ol>
+    {% if program.terms %}<p class="poster-terms">{{ program.terms }}</p>{% endif %}
+    <p class="poster-url">{{ public_url }}</p>
+  </main>
+</body>
+</html>

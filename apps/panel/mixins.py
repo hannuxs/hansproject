@@ -55,4 +55,8 @@ class PanelAccessMixin:
         ctx["nav_active"] = self.nav_active
         ctx["messages"] = get_messages(self.request)
         ctx["panel_user"] = self.request.user
+        from apps.content.services import get_snapshot
+
+        ctx["maintenance_on"] = get_snapshot().settings.maintenance_active
+        ctx["maintenance_url"] = reverse("panel:pengaturan")
         return ctx

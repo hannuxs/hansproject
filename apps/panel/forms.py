@@ -213,10 +213,18 @@ class SiteSettingsForm(ImageUploadMixin, forms.ModelForm):
         model = SiteSettings
         # instagram_url tidak ditampilkan: link Instagram selalu dibentuk dari username.
         exclude = ["seeded_at", "instagram_url"]
-        widgets = {"legal_version": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")}
+        widgets = {
+            "legal_version": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+            "maintenance_message": forms.Textarea(attrs={"rows": 4, "maxlength": 1000}),
+            "maintenance_until": forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
+            "maintenance_scope": forms.RadioSelect,
+        }
 
     def clean(self):
         cleaned = super().clean()
+        until = cleaned.get("maintenance_until")
+        if cleaned.get("maintenance_active") and until and until <= timezone.now():
+            self.add_error("maintenance_until", "Waktu ini sudah lewat. Kosongkan atau isi waktu yang akan datang.")
         for name in ("facebook_url", "tiktok_url", "youtube_url"):
             try:
                 https_only(cleaned.get(name, ""))

@@ -154,11 +154,12 @@ SETTINGS = Section(
     title="Pengaturan Umum",
     singular="pengaturan",
     icon="settings",
-    description="Kontak (DM Instagram, email), jam layanan, pembayaran, teks utama, dan SEO.",
+    description="Mode maintenance, kontak (DM Instagram, email), jam layanan, pembayaran, teks utama, dan SEO.",
     columns=[],
     singleton=True,
     nav_group="Pengaturan",
     fieldsets=[
+        ("Mode maintenance", ["maintenance_active", "maintenance_title", "maintenance_message", "maintenance_until", "maintenance_scope"]),
         ("Kontak & media sosial", ["instagram_username", "email", "support_hours", "facebook_url", "tiktok_url", "youtube_url"]),
         ("Pembayaran", ["show_payment_info", "qris_image"]),
         ("Halaman utama", ["hero_title", "hero_subtitle", "announcement_active", "announcement_text", "users_count", "show_testimonials"]),

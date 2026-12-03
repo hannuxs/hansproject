@@ -133,6 +133,32 @@ class SiteSettings(models.Model):
         ),
     )
 
+    # Mode maintenance: pengunjung melihat halaman "sedang perbaikan" (HTTP 503). Admin panel tetap bisa membuka
+    # website seperti biasa (dengan pita peringatan). Lihat apps/core/maintenance.py.
+    SCOPE_SITE = "situs"
+    SCOPE_ALL = "semua"
+    MAINTENANCE_SCOPES = [
+        (SCOPE_SITE, "Website utama saja (kasir toko, halaman toko & kartu stempel tetap jalan)"),
+        (SCOPE_ALL, "Semua, termasuk kasir toko & halaman toko"),
+    ]
+    maintenance_active = models.BooleanField(
+        "aktifkan mode maintenance", default=False,
+        help_text="Pengunjung melihat halaman perbaikan. Anda (admin yang sudah masuk panel) tetap bisa membuka website.",
+    )
+    maintenance_title = models.CharField("judul halaman maintenance", max_length=120, default="Sedang ada perbaikan")
+    maintenance_message = models.TextField(
+        "teks maintenance", max_length=1000, blank=True,
+        default="Website sedang kami perbaiki supaya lebih nyaman dipakai. Silakan kembali lagi sebentar lagi.",
+        help_text="Tampil ke pengunjung. Boleh beberapa paragraf (pisahkan dengan baris kosong).",
+    )
+    maintenance_until = models.DateTimeField(
+        "perkiraan selesai", null=True, blank=True,
+        help_text="Opsional. Tampil sebagai \"Perkiraan selesai: ...\". Mode maintenance TIDAK mati otomatis.",
+    )
+    maintenance_scope = models.CharField(
+        "berlaku untuk", max_length=8, choices=MAINTENANCE_SCOPES, default=SCOPE_SITE,
+    )
+
     # SEO
     seo_title = models.CharField(
         "judul di Google", max_length=70,

@@ -23,7 +23,7 @@
   <section class="akun-card glass" aria-labelledby="ajukan-title">
     <h2 id="ajukan-title">{% icon "file" %} Ajukan surat online</h2>
     {% if jenis_list %}
-      <p class="muted">Isi formulir dari HP, kapan saja. Anda akan mendapat <b>kode lacak</b> untuk melihat apakah surat sudah selesai.</p>
+      <p class="muted">Isi formulir dari HP, kapan saja.{% if w.mode_pengajuan != "manual" %} Siapkan <b>NIK</b> dan <b>tanggal lahir</b> orang yang dibuatkan surat.{% endif %} Anda akan mendapat <b>kode lacak</b> untuk melihat apakah surat sudah selesai.</p>
       <ul class="pick-grid" role="list">
         {% for j in jenis_list %}
           <li class="pick-card">

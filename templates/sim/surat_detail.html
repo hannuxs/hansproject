@@ -14,6 +14,7 @@
     {% if s.nomor %}<li><span>Nomor surat</span><b class="mono">{{ s.nomor }}</b></li>{% endif %}
     {% if s.tanggal %}<li><span>Tanggal surat</span><b>{{ s.tanggal|date:"j F Y" }}</b></li>{% endif %}
     <li><span>Pemohon</span><b>{{ s.nama }}{% if s.nik %} · NIK <span class="mono">{{ s.nik }}</span>{% endif %}</b></li>
+    {% if s.diisi_otomatis %}<li><span>Identitas</span><b>Diambil otomatis dari Data warga (NIK &amp; tanggal lahir cocok). <span class="muted">Pastikan pemohon memang orangnya, mis. hubungi kontaknya, sebelum menerbitkan.</span></b></li>{% endif %}
     <li><span>Data warga</span><b>{% if s.penduduk %}<a href="{% url 'sim:kk' w.kode s.penduduk.kk_id %}">Cocok: {{ s.penduduk.nama }} (KK {{ s.penduduk.kk.kepala_label }})</a>{% else %}<span class="warn-text">Tidak ditemukan di data warga wilayah ini</span> <span class="muted">(periksa identitas pemohon sebelum menerbitkan)</span>{% endif %}</b></li>
     {% if s.kontak %}<li><span>Kontak pemohon</span><b>{{ s.kontak }}</b></li>{% endif %}
     {% if s.mengetahui %}<li><span>Mengetahui</span><b>{{ s.get_mengetahui_display }}{% if s.mengetahui_wilayah %} ({{ s.mengetahui_wilayah.short_label }}){% endif %}{% if s.mengetahui_catatan %}: {{ s.mengetahui_catatan }}{% endif %}</b></li>{% endif %}

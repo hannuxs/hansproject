@@ -22,7 +22,7 @@ from apps.members.files import serve_private
 from apps.pos.models import STATE_DELETED
 
 from . import printing, services
-from .forms import LacakForm, surat_form_class
+from .forms import LacakForm, surat_form_class, surat_identitas_form_class
 from .models import Surat, Wilayah
 
 log = logging.getLogger("hans")
@@ -75,19 +75,43 @@ def ajukan(request, kode: str, jenis: str):
     if not (w.serves_public and w.terima_online):
         raise Http404
     jenis_obj = get_object_or_404(w.jenis_surat, kode=jenis, aktif=True, online=True)
-    form = surat_form_class(jenis_obj, public=True)(request.POST or None)
+    # Mode NIK: langkah 1 = NIK + tanggal lahir. Mode "nik_manual" punya langkah 2 (isi sendiri) bila belum terdaftar.
+    by_nik = w.mode_pengajuan in (Wilayah.MODE_NIK, Wilayah.MODE_NIK_MANUAL)
+    manual_step = w.mode_pengajuan == Wilayah.MODE_MANUAL or (
+        w.mode_pengajuan == Wilayah.MODE_NIK_MANUAL and request.POST.get("langkah") == "isi-sendiri")
+    form_class = surat_form_class(jenis_obj, public=True) if manual_step else surat_identitas_form_class(jenis_obj)
+    form = form_class(request.POST or None)
+    ctx = {"w": w, "jenis": jenis_obj, "page_title": f"Ajukan {jenis_obj.nama}",
+           "by_nik": by_nik and not manual_step, "manual_step": manual_step and by_nik}
     if request.method == "POST":
         who = ip_hash(request)
-        if not (ratelimit.allow(f"ajukan:{who}", limit=5, window=3600)
+        if not (ratelimit.allow(f"ajukan:{who}", limit=8, window=3600)
                 and ratelimit.allow(f"ajukan-w:{w.pk}", limit=150, window=86400)):
             return _too_many(request)
-        if form.is_valid():
+        if form.is_valid() and manual_step:
             s = services.create_request(w, jenis_obj, form.cleaned_data, source=Surat.SOURCE_ONLINE, ip_hash=who)
             log.info("Pengajuan surat online #%s di wilayah #%s.", s.pk, w.pk)
             return redirect(f"{reverse('warga:lacak', args=[s.lacak_token])}?baru=1")
-    return _page(request, "warga/ajukan.html", {
-        "w": w, "jenis": jenis_obj, "form": form, "page_title": f"Ajukan {jenis_obj.nama}",
-    }, status=400 if form.errors else 200)
+        if form.is_valid():
+            cleaned = form.cleaned_data
+            person = services.verify_penduduk(w, cleaned["nik"], cleaned["tanggal_lahir"])
+            if person:
+                s = services.request_from_penduduk(w, jenis_obj, person, cleaned, ip_hash=who)
+                log.info("Pengajuan surat online #%s (data warga) di wilayah #%s.", s.pk, w.pk)
+                return redirect(f"{reverse('warga:lacak', args=[s.lacak_token])}?baru=1")
+            if w.mode_pengajuan == Wilayah.MODE_NIK:
+                # Pesan sama untuk NIK tak terdaftar maupun tanggal lahir salah: tidak membocorkan data apa pun.
+                form.add_error(None, f"NIK dan tanggal lahir tidak cocok dengan data warga {w.short_label}. Periksa "
+                                     "kembali, atau hubungi pengurus supaya data Anda didaftarkan.")
+            else:
+                # Belum terdaftar: lanjut mengisi data sendiri (isian yang sudah diketik dibawa).
+                initial = {k: (v.isoformat() if hasattr(v, "isoformat") else v)
+                           for k, v in cleaned.items() if k not in ("setuju", "website")}
+                ctx.update(form=surat_form_class(jenis_obj, public=True)(initial=initial), by_nik=False,
+                           manual_step=True, not_found=True)
+                return _page(request, "warga/ajukan.html", ctx)
+    ctx["form"] = form
+    return _page(request, "warga/ajukan.html", ctx, status=400 if form.errors else 200)
 
 
 @require_http_methods(["GET", "HEAD", "POST"])

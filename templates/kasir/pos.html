@@ -11,6 +11,7 @@
       <span>{{ store.name }} · {{ cashier.username }}</span>
     </div>
     <nav class="pos-nav" aria-label="Menu kasir">
+      {% if stamp_active %}<a class="pos-nav-btn" href="{% url 'kasir:stempel' %}">{% icon "star" %}<span>Stempel</span></a>{% endif %}
       <a class="pos-nav-btn" href="{% url 'kasir:riwayat' %}">{% icon "history" %}<span>Riwayat</span></a>
       <form method="post" action="{% url 'kasir:keluar' %}" data-confirm="Keluar dari kasir?">
         {% csrf_token %}
@@ -99,6 +100,17 @@
         <li><span>Dibayar (<span data-done-method></span>)</span><b data-done-paid></b></li>
       </ul>
       <p class="pos-done-change">Kembalian <b data-done-change></b></p>
+      {% if pos_data.stamp %}
+        <form class="pos-stamp" data-stamp-form novalidate>
+          <label for="pos-stamp-hp">{% icon "star" "icon-sm" %} Kartu stempel: nomor HP pelanggan</label>
+          <div class="pos-stamp-row">
+            <input id="pos-stamp-hp" type="tel" inputmode="tel" autocomplete="off" maxlength="20" placeholder="08xxxxxxxxxx" data-stamp-phone>
+            <button class="btn btn-sm" type="submit" data-stamp-submit>+1 stempel</button>
+          </div>
+          <p class="pos-stamp-result" data-stamp-result role="status" hidden></p>
+          <button type="button" class="btn btn-sm btn-block stamp-redeem" data-stamp-redeem hidden></button>
+        </form>
+      {% endif %}
       <a class="btn btn-block" href="#" data-done-receipt autofocus>{% icon "printer" %}<span>Cetak struk</span></a>
       <form method="dialog"><button class="btn btn-ghost btn-block" data-new>{% icon "plus" %}<span>Transaksi baru</span></button></form>
   </dialog>

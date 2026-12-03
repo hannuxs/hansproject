@@ -4,7 +4,15 @@
   <h2 id="set-title">{% icon "settings" %} Kop surat, penanda tangan &amp; layanan warga</h2>
   <form method="post" enctype="multipart/form-data" class="akun-form" novalidate>
     {% csrf_token %}
-    {% for field in form.visible_fields %}{{ field.as_field_group }}{% endfor %}
+    {% for field in form.visible_fields %}
+      {{ field.as_field_group }}
+      {% if field.name == "mode_pengajuan" %}
+        <p class="readiness{% if siap < total or not total %} is-partial{% endif %}">{% icon "users" %}<span><b>{{ siap }} dari {{ total }}</b> warga aktif sudah bisa dicocokkan (punya NIK &amp; tanggal lahir di Data warga).
+          {% if total == 0 %}Data warga masih kosong: pakai pilihan pertama atau terakhir dulu, lalu isi lewat <a href="{% url 'sim:scan' w.kode %}">Scan KK/KTP</a>.
+          {% elif siap < total %}Masih {{ kurang }} warga tanpa NIK/tanggal lahir; lengkapi supaya mereka juga bisa memakai NIK. Pilihan "cukup NIK" sebaiknya dipakai setelah semua lengkap.
+          {% else %}Semua lengkap: pilihan "cukup NIK" aman dipakai.{% endif %}</span></p>
+      {% endif %}
+    {% endfor %}
     {% if w.ttd or w.cap %}
       <div class="field">
         <span class="field-label">Gambar tersimpan</span>

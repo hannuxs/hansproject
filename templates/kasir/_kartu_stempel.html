@@ -1,0 +1,19 @@
+{% comment %}
+  Kartu stempel. Butuh: cs (stamps.CardStatus). Lingkaran terisi = stempel yang sudah didapat.
+{% endcomment %}
+<div class="stamp-card{% if cs.full %} is-full{% endif %}">
+  <div class="stamp-card-head">
+    <span>{{ cs.phone_masked }}</span>
+    <b>{{ cs.stamps }} / {{ cs.required }} stempel</b>
+  </div>
+  <ol class="stamp-slots" role="list" aria-label="{{ cs.filled }} dari {{ cs.required }} stempel terisi">
+    {% for on in cs.slots %}
+      <li class="stamp-slot{% if on %} is-on{% endif %}">{% if on %}{% icon "star" %}{% else %}<span>{{ forloop.counter }}</span>{% endif %}</li>
+    {% endfor %}
+  </ol>
+  {% if cs.full %}
+    <p class="stamp-card-msg">{% icon "sparkles" "icon-sm" %}<span>Kartu penuh! Hadiah siap ditukar{% if cs.rewards_ready > 1 %} ({{ cs.rewards_ready }}×){% endif %}: <b>{{ cs.reward }}</b></span></p>
+  {% else %}
+    <p class="stamp-card-msg"><span>Kurang <b>{{ cs.left }}</b> stempel lagi untuk <b>{{ cs.reward }}</b>.</span></p>
+  {% endif %}
+</div>

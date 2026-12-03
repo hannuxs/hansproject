@@ -17,9 +17,9 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from apps.core import ratelimit
 from apps.core.privacy import ip_hash
 
-from . import cashier_auth, pages, palette, services
+from . import cashier_auth, pages, palette, services, stamps
 from .forms import CashierLoginForm
-from .models import Store
+from .models import StampCard, Store
 
 log = logging.getLogger("hans.security")
 
@@ -159,10 +159,19 @@ def pos(request):
         {
             "store": store,
             "cashier": request.cashier,
-            "pos_data": {"products": products, "categories": categories, "pay_url": reverse("kasir:bayar")},
+            "pos_data": {"products": products, "categories": categories, "pay_url": reverse("kasir:bayar"),
+                         "stamp": _stamp_data(store)},
+            "stamp_active": bool(stamps.active_program(store)),
             "in_grace": store.state() == Store.STATE_GRACE,
         },
     )
+
+
+def _stamp_data(store: Store) -> dict | None:
+    program = stamps.active_program(store)
+    if program is None:
+        return None
+    return {"required": program.stamps_required, "reward": program.reward, "url": reverse("kasir:stempel-api")}
 
 
 @require_POST
@@ -184,6 +193,7 @@ def bayar(request):
             "ok": True,
             "duplicate": result.duplicate,
             "sale": {
+                "id": sale.pk,
                 "number": sale.number,
                 "total": sale.total,
                 "paid": sale.paid,
@@ -215,3 +225,116 @@ def struk(request, pk: int):
     # Kasir hanya bisa membuka struk dari tokonya sendiri.
     sale = get_object_or_404(request.store.sales.prefetch_related("items"), pk=pk)
     return render(request, "kasir/struk.html", {"store": request.store, "sale": sale, "back_url": reverse("kasir:pos")})
+
+
+# ---------------------------------------------------------------------------
+# Kartu stempel
+# ---------------------------------------------------------------------------
+STAMP_COOKIE = "hp_stempel"
+STAMP_COOKIE_AGE = 365 * 24 * 3600
+
+
+@require_POST
+@cashier_required
+def stempel_api(request):
+    """Dari dialog "Transaksi berhasil": beri 1 stempel untuk struk itu, cek kartu, atau tukar hadiah (JSON)."""
+    if not ratelimit.allow(f"kasir-stempel:{request.cashier.pk}", limit=60, window=60):
+        return JsonResponse({"ok": False, "error": "Terlalu cepat. Tunggu sebentar."}, status=429)
+    try:
+        payload = json.loads(request.body[:4096] or b"{}")
+        phone = stamps.clean_phone(str(payload.get("phone", "")))
+        action = payload.get("action", "tambah")
+        program = stamps.active_program(request.store)
+        if program is None:
+            raise stamps.StampError("Kartu stempel belum diaktifkan pemilik toko.")
+        by = request.cashier.username
+        if action == "tambah":
+            sale_id = payload.get("sale")
+            sale = request.store.sales.filter(pk=int(sale_id)).first() if str(sale_id or "").isdigit() else None
+            card = stamps.add(request.store, phone, amount=1, sale=sale, by=by)
+            message = "Stempel ditambahkan."
+        elif action == "tukar":
+            card, reward = stamps.redeem(request.store, phone, by=by)
+            message = f"Hadiah ditukar: {reward}."
+        else:
+            card = stamps.find(request.store, phone)
+            if card is None:
+                return JsonResponse({"ok": True, "card": None, "message": "Nomor ini belum punya stempel."})
+            message = ""
+    except (ValueError, stamps.StampError) as exc:
+        message = str(exc) if isinstance(exc, stamps.StampError) else "Data tidak valid."
+        return JsonResponse({"ok": False, "error": message}, status=400)
+    return JsonResponse({"ok": True, "message": message, "card": stamps.status(card, program).as_dict()})
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+@cashier_required
+def stempel(request):
+    """Menu Stempel di layar kasir: cek kartu pelanggan, beri stempel, tukar hadiah (tanpa perlu JavaScript)."""
+    store = request.store
+    program = stamps.active_program(store)
+    ctx = {"store": store, "cashier": request.cashier, "program": program,
+           "max_per_action_range": range(1, stamps.MAX_PER_ACTION + 1)}
+    if request.method == "POST" and program:
+        raw = request.POST.get("hp", "")
+        ctx["hp"] = raw[:20]
+        try:
+            phone = stamps.clean_phone(raw)
+            action = request.POST.get("aksi", "cek")
+            by = request.cashier.username
+            if action == "tambah":
+                amount = int(request.POST.get("jumlah") or 1)
+                card = stamps.add(store, phone, amount=amount, by=by)
+                ctx["message"] = f"{amount} stempel ditambahkan."
+            elif action == "tukar":
+                card, reward = stamps.redeem(store, phone, by=by)
+                ctx["message"] = f"Hadiah ditukar: {reward}. Berikan hadiahnya ke pelanggan."
+            else:
+                card = stamps.find(store, phone)
+            ctx["card"] = card
+            ctx["card_status"] = stamps.status(card, program) if card else None
+            ctx["phone_ok"] = True
+        except (ValueError, stamps.StampError) as exc:
+            ctx["error"] = str(exc) if isinstance(exc, stamps.StampError) else "Jumlah stempel tidak valid."
+    return render(request, "kasir/stempel.html", ctx, status=400 if ctx.get("error") else 200)
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+def stempel_publik(request):
+    """Halaman pelanggan dari QR toko: isi nomor HP -> lihat stempel. Nomor diingat di cookie bertanda tangan."""
+    store = current_store(request)
+    program = stamps.active_program(store) if store.can_sell else None
+    ctx = {"store": store, "program": program}
+    if request.method == "POST":
+        if request.POST.get("aksi") == "ganti":
+            response = redirect("kasir:stempel-publik")
+            response.delete_cookie(STAMP_COOKIE)
+            return _no_store(response)
+        limited = not ratelimit.allow(f"stempel-cek:{store.pk}:{ip_hash(request)}", limit=20, window=600)
+        if limited:
+            ctx["error"] = "Terlalu banyak percobaan. Tunggu beberapa menit, lalu coba lagi."
+        elif program:
+            try:
+                phone = stamps.clean_phone(request.POST.get("hp", ""))
+            except stamps.StampError as exc:
+                ctx["error"] = str(exc)
+                ctx["hp"] = request.POST.get("hp", "")[:20]
+            else:
+                response = redirect("kasir:stempel-publik")
+                response.set_signed_cookie(STAMP_COOKIE, phone, salt="stempel", max_age=STAMP_COOKIE_AGE, httponly=True,
+                                           samesite="Lax", secure=request.is_secure())
+                return _no_store(response)
+        if ctx.get("error"):
+            return _no_store(render(request, "kasir/stempel_publik.html", ctx, status=429 if limited else 400))
+    phone = request.get_signed_cookie(STAMP_COOKIE, default="", salt="stempel", max_age=STAMP_COOKIE_AGE)
+    if program and phone:
+        card = stamps.find(store, phone)
+        ctx["phone_masked"] = StampCard(phone=phone).phone_masked
+        ctx["card_status"] = stamps.status(card, program) if card else None
+        ctx["remembered"] = True
+    return _no_store(render(request, "kasir/stempel_publik.html", ctx))
+
+
+def _no_store(response):
+    response["Cache-Control"] = "private, no-store"
+    return response

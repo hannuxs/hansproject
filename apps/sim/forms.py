@@ -129,8 +129,10 @@ class WilayahSettingsForm(forms.ModelForm):
         model = Wilayah
         fields = [
             "nomor", "nama", "rw", "kelurahan", "kecamatan", "kota", "provinsi", "alamat",
-            "ketua_nama", "ketua_jabatan", "ketua_nip", "nomor_format", "terima_online", "warga_boleh_cetak",
+            "ketua_nama", "ketua_jabatan", "ketua_nip", "nomor_format", "terima_online", "mode_pengajuan",
+            "warga_boleh_cetak",
         ]
+        widgets = {"mode_pengajuan": forms.RadioSelect}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -535,6 +537,35 @@ def surat_form_class(jenis: JenisSurat, *, public: bool):
     if public:
         attrs["clean_website"] = clean_website
     return type("SuratForm", (forms.Form,), attrs)
+
+
+IDENTITAS_KEYS = ("nik", "tanggal_lahir", "keperluan", "kontak", "setuju", "website")
+
+
+def surat_identitas_form_class(jenis: JenisSurat):
+    """Pengajuan online mode NIK: hanya NIK + tanggal lahir (pengaman), keperluan, isian khusus surat, kontak.
+    Identitas lain diambil dari Data warga di server dan tidak pernah ditampilkan ke pengaju."""
+    full = surat_form_class(jenis, public=True)
+    keep = [name for name in full.base_fields if name in IDENTITAS_KEYS or name.startswith("x_")]
+    attrs = {name: full.base_fields[name] for name in keep}
+    attrs["nik"] = forms.CharField(
+        label="NIK orang yang dibuatkan surat", max_length=20,
+        help_text="16 angka sesuai KTP/KK. Mengurus surat untuk anggota keluarga? Isi NIK & tanggal lahir orang tersebut.",
+        widget=forms.TextInput(attrs={"inputmode": "numeric", "autocomplete": "off"}),
+    )
+    attrs["tanggal_lahir"] = forms.DateField(
+        label="Tanggal lahir orang tersebut", widget=forms.DateInput(attrs={"type": "date"}),
+        help_text="Dipakai untuk memastikan NIK benar milik orang tersebut.",
+    )
+    attrs["setuju"] = forms.BooleanField(
+        label="Saya menyatakan pengajuan ini benar dan setuju data dari Data warga dipakai pengurus wilayah untuk membuat surat.",
+    )
+    attrs["clean_nik"] = full.clean_nik
+    attrs["clean_website"] = full.clean_website
+    form_class = type("SuratIdentitasForm", (forms.Form,), attrs)
+    form_class.base_fields = {k: form_class.base_fields[k] for k in ["nik", "tanggal_lahir", *[n for n in keep if n.startswith("x_")],
+                                                                     "keperluan", "kontak", "setuju", "website"]}
+    return form_class
 
 
 def surat_initial(surat) -> dict:

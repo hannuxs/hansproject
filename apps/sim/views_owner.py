@@ -808,7 +808,9 @@ def pengaturan(request, w: Wilayah):
     if request.method == "POST" and form.is_valid():
         form.save()
         return redirect(_url("sim:pengaturan", w, ok="pengaturan"))
-    return _render(request, "sim/pengaturan.html", {"form": form, "page_title": "Pengaturan"},
+    siap, total = services.readiness(w)
+    return _render(request, "sim/pengaturan.html", {"form": form, "page_title": "Pengaturan", "siap": siap, "total": total,
+                                                      "kurang": total - siap},
                    status=400 if form.errors else 200)
 
 

@@ -551,3 +551,107 @@ class StoreHighlight(models.Model):
     @property
     def display_title(self) -> str:
         return self.title or (self.product.name if self.product else "")
+
+
+# ---------------------------------------------------------------------------
+# Kartu stempel (program loyalitas toko)
+# ---------------------------------------------------------------------------
+class StampProgram(models.Model):
+    """Kartu stempel toko: kumpulkan N stempel, tukar dengan hadiah. Diatur HANYA oleh pemilik toko.
+
+    Pelanggan memindai QR toko -> halaman <toko>.hansproject.app/stempel/ -> cukup isi nomor HP untuk melihat
+    stempelnya. Stempel diberikan kasir dengan nomor HP pelanggan (setelah transaksi atau dari menu Stempel).
+    """
+
+    store = models.OneToOneField(Store, on_delete=models.CASCADE, related_name="stamp_program")
+    is_active = models.BooleanField(
+        "aktifkan kartu stempel", default=False,
+        help_text="Bila mati, kasir tidak bisa memberi stempel dan halaman QR menampilkan \"belum aktif\". Stempel yang sudah ada tetap tersimpan.",
+    )
+    stamps_required = models.PositiveSmallIntegerField(
+        "jumlah stempel untuk 1 hadiah", default=10, validators=[MinValueValidator(2), MaxValueValidator(30)],
+        help_text="2 sampai 30. Mengubahnya tidak menghapus stempel pelanggan.",
+    )
+    reward = models.CharField(
+        "hadiah bila kartu penuh", max_length=120,
+        help_text="Contoh: Gratis 1 Kopi Susu, Diskon 20% belanja berikutnya, atau Potongan Rp10.000.",
+    )
+    terms = models.CharField(
+        "ketentuan (opsional)", max_length=240, blank=True,
+        help_text="Contoh: 1 stempel untuk setiap belanja minimal Rp20.000. Tampil di halaman pelanggan.",
+    )
+    max_per_day = models.PositiveSmallIntegerField(
+        "batas stempel per nomor per hari", default=3, validators=[MinValueValidator(1), MaxValueValidator(20)],
+        help_text="Mencegah stempel diberikan berlebihan untuk satu nomor dalam sehari.",
+    )
+    created_at = models.DateTimeField("dibuat", auto_now_add=True)
+    updated_at = models.DateTimeField("diperbarui", auto_now=True)
+
+    class Meta:
+        db_table = "hp_pos_stamp_program"
+        verbose_name = "kartu stempel"
+        verbose_name_plural = "kartu stempel"
+
+    def __str__(self) -> str:
+        return f"Kartu stempel {self.store_id}"
+
+
+class StampCard(models.Model):
+    """Kartu stempel satu pelanggan di satu toko, dikenali dari nomor HP (format 62812...)."""
+
+    store = models.ForeignKey(Store, on_delete=models.CASCADE, related_name="stamp_cards")
+    phone = models.CharField("nomor HP", max_length=16)
+    stamps = models.PositiveIntegerField("stempel sekarang", default=0)
+    total_stamps = models.PositiveIntegerField("total stempel diterima", default=0)
+    rewards_redeemed = models.PositiveIntegerField("hadiah sudah ditukar", default=0)
+    last_stamp_at = models.DateTimeField("stempel terakhir", null=True, blank=True)
+    created_at = models.DateTimeField("dibuat", auto_now_add=True)
+
+    class Meta:
+        db_table = "hp_pos_stamp_card"
+        ordering = ["-last_stamp_at", "-pk"]
+        constraints = [models.UniqueConstraint(fields=["store", "phone"], name="hp_pos_stamp_card_phone_uniq")]
+        verbose_name = "kartu stempel pelanggan"
+        verbose_name_plural = "kartu stempel pelanggan"
+
+    def __str__(self) -> str:
+        return self.phone_masked
+
+    @property
+    def phone_display(self) -> str:
+        """62812... -> 0812-3456-7890."""
+        local = "0" + self.phone[2:]
+        return "-".join([local[:4], local[4:8], local[8:]]).rstrip("-")
+
+    @property
+    def phone_masked(self) -> str:
+        """0812-••••-7890: untuk halaman pelanggan & layar kasir."""
+        local = "0" + self.phone[2:]
+        return f"{local[:4]}-{'•' * max(0, len(local) - 8)}-{local[-4:]}"
+
+
+class StampEvent(models.Model):
+    """Riwayat kartu stempel: stempel diberikan, hadiah ditukar, atau koreksi pemilik."""
+
+    KIND_ADD = "tambah"
+    KIND_REDEEM = "tukar"
+    KIND_ADJUST = "koreksi"
+    KINDS = [(KIND_ADD, "Stempel"), (KIND_REDEEM, "Tukar hadiah"), (KIND_ADJUST, "Koreksi")]
+
+    card = models.ForeignKey(StampCard, on_delete=models.CASCADE, related_name="events")
+    kind = models.CharField("jenis", max_length=8, choices=KINDS)
+    amount = models.SmallIntegerField("jumlah")
+    sale = models.ForeignKey(Sale, null=True, blank=True, on_delete=models.SET_NULL, related_name="stamp_events")
+    by = models.CharField("oleh", max_length=40, blank=True)
+    reward = models.CharField("hadiah", max_length=120, blank=True)
+    note = models.CharField("catatan", max_length=200, blank=True)
+    created_at = models.DateTimeField("waktu", auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = "hp_pos_stamp_event"
+        ordering = ["-created_at", "-pk"]
+        verbose_name = "riwayat stempel"
+        verbose_name_plural = "riwayat stempel"
+
+    def __str__(self) -> str:
+        return f"{self.get_kind_display()} {self.amount:+d}"

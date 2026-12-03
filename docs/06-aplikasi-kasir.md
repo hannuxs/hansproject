@@ -48,6 +48,7 @@ hansproject.app/...            → URL utama (config/urls.py): situs, /akun/, /a
 | `CashierSession` | sesi kasir (hash token), 7 hari diperpanjang otomatis |
 | `Category`, `Product` | kategori; barang (nama, kode opsional unik per toko, harga rupiah bulat, dijual/tidak) |
 | `Sale`, `SaleItem` | transaksi (nomor urut per toko `00001`, kode unik dari layar kasir, subtotal, diskon Rp/%, total, dibayar, kembalian, cara bayar, status selesai/batal + alasan); salinan nama & harga barang |
+| `StampProgram`, `StampCard`, `StampEvent` | kartu stempel: pengaturan per toko (aktif, jumlah stempel untuk 1 hadiah 2–30, hadiah, ketentuan, batas per nomor per hari); kartu per nomor HP (stempel sekarang, total, hadiah ditukar); riwayat (stempel / tukar hadiah / koreksi, tertaut ke struk) |
 
 `members.Order` ditambah: `order_type` (baru/perpanjang/tambahan), `subdomain`, `store` (perpanjangan & tambahan berlaku untuk langganan toko itu), `activated_at`.
 
@@ -64,6 +65,21 @@ Migrasi `pos 0002–0004` memindahkan data lama: setiap toko lama mendapat langg
 - **Masa aktif**: `Subscription.state()` → aktif / tenggang / terkunci / ditangguhkan / dihapus; `Store.state()` mengikuti langganannya, plus *nonaktif* bila toko dinonaktifkan. Toko lewat batas hapus langsung dianggap tidak ada (404) walau penghapusan fisik belum berjalan.
 - **Penghapusan**: `manage.py pos_bersihkan` (otomatis setelah backup malam). Penghapusan per langganan (semua tokonya). Langganan yang perpanjangannya sedang dicek admin tidak dihapus.
 - **Turun paket**: toko terbaru di atas batas dinonaktifkan (kasirnya langsung keluar), data tetap.
+
+## Kartu stempel (3 Desember 2026)
+
+- **Pemilik** (tab *Kartu stempel*): aktifkan, atur jumlah stempel untuk 1 hadiah, hadiahnya (diskon, barang gratis, dll.),
+  ketentuan, dan batas stempel per nomor per hari. Dapat QR + **poster A5** siap cetak, daftar kartu (cari nomor),
+  koreksi jumlah stempel (tercatat), hapus kartu (bila pelanggan minta nomornya dihapus).
+- **Pembeli**: pindai QR → `<toko>.hansproject.app/stempel/` → isi **nomor HP** saja → lihat kartu (nomor tampil tersamar
+  `0812-••••-7890`). Nomor diingat di cookie bertanda tangan (`hp_stempel`, 1 tahun, HttpOnly) dan bisa diganti.
+  Batas 20 percobaan / 10 menit per IP per toko; halaman `no-store`.
+- **Kasir**: setelah transaksi berhasil, ketik nomor HP pembeli di dialog → **+1 stempel** untuk struk itu (satu struk
+  hanya sekali). Menu *Stempel* di layar kasir untuk cek kartu, memberi 1–5 stempel, dan **tukar hadiah** (stempel
+  dikurangi sejumlah yang dibutuhkan; kelebihan stempel tetap tersimpan). Kasir hanya melihat nomor tersamar.
+- **Batal transaksi** oleh pemilik → stempel dari struk itu ikut ditarik otomatis.
+- Stempel tidak hangus. Mematikan program tidak menghapus stempel. Logika di `apps/pos/stamps.py`, tes di
+  `tests/test_pos_stempel.py`.
 
 ## Fase berikutnya (belum dikerjakan)
 

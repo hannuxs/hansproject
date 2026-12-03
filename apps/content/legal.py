@@ -188,7 +188,7 @@ PRIVACY_BODY = """Kebijakan Privasi ini menjelaskan data pribadi apa yang kami k
 ### Saat Anda memakai Aplikasi Kasir
 - **Data toko**: nama, alamat, dan alamat kasir (subdomain) setiap toko, pengaturan struk, barang, harga, kategori, akun kasir (nama pengguna dan PIN yang disimpan dalam bentuk acak), dan transaksi (barang, jumlah, total, diskon, cara bayar, nama pengguna kasir, dan waktu).
 - **Login kasir**: kode sesi, waktu terakhir aktif, dan jumlah PIN salah untuk penguncian sementara.
-- Aplikasi kasir tidak meminta data pribadi pembeli di toko.
+- **Kartu stempel** (bila diaktifkan pemilik toko): nomor HP pembeli yang ikut kartu stempel, jumlah stempel, hadiah yang sudah ditukar, dan riwayatnya (waktu, struk terkait, nama pengguna kasir). Di layar kasir dan halaman pembeli, nomor HP tampil tersamar. Selain itu, aplikasi kasir tidak meminta data pribadi pembeli di toko.
 
 ### Saat Anda memakai SIM (sebagai pengurus instansi)
 - **Data instansi**: tingkat, nomor/nama, alamat (RW, kelurahan, kecamatan, kota, provinsi), nama dan jabatan penanda tangan, NIP bila diisi, gambar tanda tangan dan cap, format nomor surat, serta hubungan dengan instansi di atas atau di bawahnya.
@@ -217,6 +217,7 @@ Semua cookie di bawah ini diperlukan agar layanan berjalan. Tidak ada cookie pih
 - **hp_token**: pengaman formulir dari pemalsuan permintaan.
 - **hp_oauth**: dipakai selama proses masuk dengan Google, paling lama 10 menit.
 - **hp_kasir**: menjaga kasir tetap masuk di alamat toko. Berlaku 7 hari sejak terakhir aktif dan hanya terkirim ke alamat toko itu.
+- **hp_stempel**: mengingat nomor HP pembeli di halaman kartu stempel toko supaya tidak perlu diketik ulang. Berlaku 1 tahun, hanya terkirim ke alamat toko itu, dan terhapus saat menekan "Ganti nomor".
 - **Penyimpanan browser**: pilihan "Tampilkan istilah teknis", dan keranjang kasir sementara yang hilang saat tab ditutup.
 
 ## 5. Siapa saja yang bisa menerima data

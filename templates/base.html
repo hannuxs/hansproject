@@ -35,6 +35,9 @@
 <body>
   <a class="skip-link" href="#konten">Langsung ke isi</a>
   <div class="page">
+    {% if request.maintenance_preview %}
+      <p class="announce maintenance-bar" role="status">Mode maintenance AKTIF: pengunjung melihat halaman perbaikan. Halaman ini tampil karena Anda masuk sebagai admin.</p>
+    {% endif %}
     {% if site.announcement_active and site.announcement_text %}
       <p class="announce">{{ site.announcement_text }}</p>
     {% endif %}

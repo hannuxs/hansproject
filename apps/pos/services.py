@@ -348,6 +348,9 @@ def void_sale(sale: Sale, reason: str) -> None:
     sale.void_reason = reason
     sale.voided_at = timezone.now()
     sale.save(update_fields=["status", "void_reason", "voided_at"])
+    from . import stamps
+
+    stamps.revoke_for_sale(sale)  # stempel dari transaksi yang dibatalkan ikut ditarik
 
 
 # ---------------------------------------------------------------------------

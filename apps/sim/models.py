@@ -138,6 +138,19 @@ class Wilayah(models.Model):
         "warga boleh mencetak surat yang sudah terbit", default=False,
         help_text="Bila aktif, warga bisa membuka & mencetak surat dari halaman lacak (dengan tanda tangan & cap gambar bila ada).",
     )
+    MODE_NIK = "nik"
+    MODE_NIK_MANUAL = "nik_manual"
+    MODE_MANUAL = "manual"
+    MODES_PENGAJUAN = [
+        (MODE_NIK_MANUAL, "NIK & tanggal lahir dulu; bila belum terdaftar, warga mengisi datanya sendiri (disarankan)"),
+        (MODE_NIK, "Cukup NIK & tanggal lahir: hanya warga yang sudah ada di Data warga yang bisa mengajukan"),
+        (MODE_MANUAL, "Warga mengisi semua datanya sendiri"),
+    ]
+    mode_pengajuan = models.CharField(
+        "cara pengajuan surat online", max_length=12, choices=MODES_PENGAJUAN, default=MODE_NIK_MANUAL,
+        help_text="Dengan NIK, nama, tempat/tanggal lahir, alamat, dll. diambil dari Data warga (tidak diketik ulang "
+                  "dan tidak pernah ditampilkan ke pengaju). Warga tetap mengisi keperluan & isian khusus surat.",
+    )
 
     # Jaringan wilayah (RT -> RW -> Kelurahan -> Kecamatan)
     parent = models.ForeignKey(
@@ -572,6 +585,8 @@ class Surat(models.Model):
     lacak_token = models.CharField("kode lacak", max_length=32, unique=True, default=new_token, editable=False)
     verify_token = models.CharField("kode keaslian", max_length=32, unique=True, default=new_token, editable=False)
     ip_hash = models.CharField(max_length=32, blank=True, editable=False)
+    # Identitas pemohon diambil dari Data warga karena NIK & tanggal lahir cocok (pengajuan online mode NIK).
+    diisi_otomatis = models.BooleanField("identitas dari Data warga", default=False, editable=False)
     created_at = models.DateTimeField("diajukan", auto_now_add=True)
     updated_at = models.DateTimeField("diperbarui", auto_now=True)
     issued_at = models.DateTimeField("terbit", null=True, blank=True)

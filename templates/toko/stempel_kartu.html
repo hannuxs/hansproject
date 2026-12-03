@@ -1,0 +1,48 @@
+{% extends "toko/base.html" %}
+{% load static %}
+{% block head_extra %}{{ block.super }}<link rel="stylesheet" href="{% static 'css/stempel.css' %}">{% endblock %}
+{% block toko %}
+<p class="back-link"><a href="{% url 'toko:stempel' store.subdomain %}">{% icon "arrow-right" "icon-sm flip" %}<span>Semua kartu stempel</span></a></p>
+<div class="toko-cols">
+  <section class="akun-card glass" aria-labelledby="kartu-title">
+    <h2 id="kartu-title">{% icon "star" %} {{ card.phone_display }}</h2>
+    {% if card_status %}{% include "kasir/_kartu_stempel.html" with cs=card_status %}{% endif %}
+    <ul class="kv" role="list">
+      <li><span>Total stempel diterima</span><b>{{ card.total_stamps }}</b></li>
+      <li><span>Hadiah sudah ditukar</span><b>{{ card.rewards_redeemed }}</b></li>
+      <li><span>Stempel pertama</span><b>{{ card.created_at|date:"j M Y" }}</b></li>
+      <li><span>Stempel terakhir</span><b>{{ card.last_stamp_at|date:"j M Y, H:i"|default:"–" }}</b></li>
+    </ul>
+  </section>
+
+  {% if store.can_edit %}
+  <section class="akun-card glass" aria-labelledby="koreksi-title">
+    <h2 id="koreksi-title">{% icon "edit" %} Koreksi stempel</h2>
+    <p class="muted">Untuk membetulkan salah input kasir. Koreksi tercatat di riwayat.</p>
+    <form method="post" class="akun-form" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="aksi" value="koreksi">
+      {{ form.stamps.as_field_group }}
+      {{ form.note.as_field_group }}
+      <div class="akun-actions"><button class="btn" type="submit">{% icon "check" %}<span>Simpan koreksi</span></button></div>
+    </form>
+    <form method="post" data-confirm="Hapus kartu stempel {{ card.phone_display }} beserta riwayatnya? Stempelnya hilang dan tidak bisa dikembalikan.">
+      {% csrf_token %}
+      <input type="hidden" name="aksi" value="hapus">
+      <div class="akun-actions"><button class="btn btn-sm btn-ghost" type="submit">{% icon "trash" %}<span>Hapus kartu</span></button></div>
+    </form>
+    <p class="field-help">Hapus bila pelanggan meminta nomornya dihapus.</p>
+  </section>
+  {% endif %}
+</div>
+
+<section class="akun-card glass" aria-labelledby="riwayat-title">
+  <h2 id="riwayat-title">{% icon "history" %} Riwayat kartu</h2>
+  {% if events.object_list %}
+    {% include "toko/_stempel_events.html" with events=events.object_list %}
+    {% include "toko/_pager.html" with page=events %}
+  {% else %}
+    <p class="empty">Belum ada riwayat.</p>
+  {% endif %}
+</section>
+{% endblock %}

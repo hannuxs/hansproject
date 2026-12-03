@@ -389,6 +389,34 @@ def match_penduduk(wilayah: Wilayah, nik: str, tanggal_lahir: str) -> Penduduk |
     return qs.first()
 
 
+def verify_penduduk(wilayah: Wilayah, nik: str, tanggal_lahir: date | None) -> Penduduk | None:
+    """Pengajuan online mode NIK: warga AKTIF dengan NIK sama DAN tanggal lahir tercatat yang sama persis.
+    (Lebih ketat dari match_penduduk: tanggal lahir wajib cocok karena data diambil otomatis.)"""
+    if not nik or not tanggal_lahir:
+        return None
+    return (Penduduk.objects.select_related("kk")
+            .filter(wilayah=wilayah, nik=nik, tanggal_lahir=tanggal_lahir, status=Penduduk.STATUS_ACTIVE).first())
+
+
+def request_from_penduduk(wilayah: Wilayah, jenis: JenisSurat, person: Penduduk, cleaned: dict, *, ip_hash: str = "") -> Surat:
+    """Pengajuan online yang identitasnya diambil dari Data warga; warga hanya mengisi keperluan & isian khusus."""
+    data = prefill_from_penduduk(person)
+    data["keperluan"] = cleaned.get("keperluan", "")
+    data["kontak"] = cleaned.get("kontak", "")
+    data.update({key: value for key, value in cleaned.items() if key.startswith("x_")})
+    surat = create_request(wilayah, jenis, data, source=Surat.SOURCE_ONLINE, ip_hash=ip_hash)
+    surat.penduduk = person
+    surat.diisi_otomatis = True
+    surat.save(update_fields=["penduduk", "diisi_otomatis"])
+    return surat
+
+
+def readiness(wilayah: Wilayah) -> tuple[int, int]:
+    """(warga aktif yang bisa dicocokkan = punya NIK & tanggal lahir, total warga aktif)."""
+    active = wilayah.penduduk_set.filter(status=Penduduk.STATUS_ACTIVE)
+    return active.exclude(nik="").exclude(tanggal_lahir__isnull=True).count(), active.count()
+
+
 def create_request(wilayah: Wilayah, jenis: JenisSurat, cleaned: dict, *, source: str, ip_hash: str = "") -> Surat:
     data = {}
     for key, _label in STANDARD_FIELDS:

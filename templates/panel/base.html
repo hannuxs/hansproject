@@ -48,6 +48,9 @@
         <span class="topbar-user">{% icon "user-check" %}<span>{{ panel_user.get_username }}</span></span>
       </header>
       <main id="isi" class="panel-content" tabindex="-1">
+        {% if maintenance_on %}
+          <p class="alert alert-error" role="status">{% icon "alert" %}<span><b>Mode maintenance aktif.</b> Pengunjung melihat halaman perbaikan. Matikan di <a href="{{ maintenance_url }}">Pengaturan Umum</a>.</span></p>
+        {% endif %}
         {% if messages %}
           <div class="messages">
             {% for m in messages %}

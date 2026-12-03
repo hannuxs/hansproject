@@ -1,0 +1,54 @@
+{% extends "kasir/base.html" %}
+{% load static %}
+{% comment %}
+  Halaman pelanggan dari QR toko (<toko>.hansproject.app/stempel/). Cukup nomor HP; nomor diingat di browser ini
+  (cookie bertanda tangan) supaya kunjungan berikutnya langsung tampil.
+{% endcomment %}
+{% block title %}Kartu stempel — {{ store.name }}{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{% static 'css/stempel.css' %}">{% endblock %}
+{% block body %}
+<main class="k-center">
+  <div class="k-card glass stamp-public">
+    <span class="k-logo" aria-hidden="true">{{ store.name|slice:":1"|upper }}</span>
+    <p class="k-eyebrow">Kartu stempel</p>
+    <h1 class="k-title">{{ store.name }}</h1>
+    {% if not program %}
+      <p class="k-lead">Kartu stempel toko ini sedang tidak tersedia.</p>
+      {% if error %}<p class="alert alert-error" role="alert">{% icon "alert" %}<span>{{ error }}</span></p>{% endif %}
+    {% else %}
+      <p class="stamp-offer">Kumpulkan <b>{{ program.stamps_required }} stempel</b>, dapatkan <b>{{ program.reward }}</b></p>
+      {% if error %}<p class="alert alert-error" role="alert">{% icon "alert" %}<span>{{ error }}</span></p>{% endif %}
+
+      {% if remembered %}
+        {% if card_status %}
+          {% include "kasir/_kartu_stempel.html" with cs=card_status %}
+          {% if card_status.full %}<p class="k-note">Tunjukkan halaman ini ke kasir untuk menukar hadiah.</p>{% endif %}
+        {% else %}
+          <div class="stamp-card">
+            <div class="stamp-card-head"><span>{{ phone_masked }}</span><b>0 / {{ program.stamps_required }} stempel</b></div>
+            <p class="stamp-card-msg">Belum ada stempel untuk nomor ini. Sebutkan nomor HP ini ke kasir setiap kali belanja.</p>
+          </div>
+        {% endif %}
+        <form method="post" class="stamp-switch">
+          {% csrf_token %}
+          <button class="pos-link" type="submit" name="aksi" value="ganti">Bukan nomor Anda? Ganti nomor</button>
+        </form>
+      {% else %}
+        <form method="post" class="k-form" novalidate>
+          {% csrf_token %}
+          <div class="field">
+            <label class="field-label" for="stamp-hp">Nomor HP Anda</label>
+            <input id="stamp-hp" name="hp" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="08xxxxxxxxxx" value="{{ hp }}" required>
+            <span class="field-help">Sebutkan nomor yang sama ke kasir setiap kali belanja untuk mendapat stempel.</span>
+          </div>
+          <button class="btn btn-block" type="submit" name="aksi" value="cek">{% icon "star" %}<span>Lihat stempel saya</span></button>
+        </form>
+      {% endif %}
+      {% if program.terms %}<p class="k-note stamp-terms">{{ program.terms }}</p>{% endif %}
+      <p class="k-note">Nomor HP hanya dipakai toko ini untuk mencatat stempel Anda, tidak untuk dihubungi.</p>
+    {% endif %}
+  </div>
+  <p class="k-foot">Dibuat dengan <a href="{{ SITE_URL }}/" rel="noopener">HANS Project</a></p>
+  {% include "kasir/_legal.html" %}
+</main>
+{% endblock %}

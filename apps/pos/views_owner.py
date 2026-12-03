@@ -11,13 +11,14 @@ pelanggan tidak bisa membuka data toko lain dengan menebak nomor.
 from __future__ import annotations
 
 import csv
+import re
 import logging
 from functools import wraps
 from urllib.parse import urlencode
 
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Q, Sum
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -31,7 +32,7 @@ from apps.members.models import Order
 from apps.members import charts
 from apps.members.navigation import akun_tabs
 
-from . import pages, palette, services
+from . import pages, palette, services, stamps
 from .forms import (
     AddStoreOrderForm,
     CashierForm,
@@ -40,11 +41,13 @@ from .forms import (
     NewStoreForm,
     ProductForm,
     RenewForm,
+    StampAdjustForm,
+    StampProgramForm,
     StorePageForm,
     StoreSettingsForm,
     VoidForm,
 )
-from .models import CashierSession, Store, StorePage, Subscription
+from .models import CashierSession, StampEvent, StampProgram, Store, StorePage, Subscription
 
 log = logging.getLogger("hans")
 
@@ -63,6 +66,9 @@ NOTICES = {
     "halaman-draf": "Tersimpan sebagai draf. Lihat pratinjau, lalu tekan Terbitkan supaya pengunjung melihatnya.",
     "unggulan": "Barang unggulan ditambahkan (draf).",
     "unggulan-hapus": "Barang unggulan dihapus (draf).",
+    "stempel": "Pengaturan kartu stempel tersimpan.",
+    "stempel-koreksi": "Jumlah stempel dikoreksi.",
+    "stempel-hapus": "Kartu stempel pelanggan dihapus.",
     "terbit": "Halaman toko terbit. Bagikan alamatnya ke pelanggan Anda.",
     "sembunyi": "Halaman toko disembunyikan. Pengunjung melihat halaman \"segera hadir\" lagi.",
     "terkunci": "Langganan sedang terkunci atau ditangguhkan, jadi data belum bisa diubah. Perpanjang dulu untuk membuka kembali.",
@@ -75,6 +81,7 @@ TABS = [
     ("halaman", "Halaman toko", "globe", "toko:halaman"),
     ("transaksi", "Transaksi", "receipt", "toko:transaksi"),
     ("laporan", "Laporan", "chart", "toko:laporan"),
+    ("stempel", "Kartu stempel", "star", "toko:stempel"),
     ("pengaturan", "Pengaturan", "settings", "toko:pengaturan"),
 ]
 
@@ -685,3 +692,93 @@ def halaman_pratinjau(request, store: Store):
     })
     response["X-Robots-Tag"] = "noindex, nofollow"
     return response
+
+
+# ---------------------------------------------------------------------------
+# Kartu stempel
+# ---------------------------------------------------------------------------
+def _phone_query(raw: str) -> str:
+    """Kata cari nomor HP -> angka dalam format tersimpan (0812 -> 62812)."""
+    digits = re.sub(r"\D", "", raw or "")[:16]
+    if digits.startswith("0"):
+        digits = "62" + digits[1:]
+    return digits
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+@owner_view("stempel", edit=True)
+def stempel(request, store: Store):
+    program = stamps.program_of(store)
+    form = StampProgramForm(request.POST or None, instance=program or StampProgram(store=store))
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        log.info("Toko #%s: pengaturan kartu stempel disimpan (aktif=%s).", store.pk, form.instance.is_active)
+        return redirect(_url("toko:stempel", store, ok="stempel"))
+    q = (request.GET.get("q") or "").strip()[:20]
+    cards = store.stamp_cards.all()
+    if q:
+        digits = _phone_query(q)
+        cards = cards.filter(phone__contains=digits) if digits else cards.none()
+    stats = store.stamp_cards.aggregate(n=Count("pk"), given=Sum("total_stamps"), redeemed=Sum("rewards_redeemed"))
+    return _render(
+        request,
+        "toko/stempel.html",
+        {
+            "form": form,
+            "program": program,
+            "page": Paginator(cards, 50).get_page(request.GET.get("hal")),
+            "q": q,
+            "stats": stats,
+            "required": program.stamps_required if program else 0,
+            "events": StampEvent.objects.filter(card__store=store).select_related("card", "sale")[:15],
+            "public_url": stamps.public_url(store),
+            "qr": stamps.qr_svg(store) if program else "",
+            "page_title": f"Kartu stempel — {store.name}",
+        },
+        status=400 if form.errors else 200,
+    )
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+@owner_view("stempel", edit=True)
+def stempel_kartu(request, store: Store, pk: int):
+    card = get_object_or_404(store.stamp_cards, pk=pk)
+    program = stamps.program_of(store)
+    form = StampAdjustForm(request.POST if request.POST.get("aksi") == "koreksi" else None,
+                           initial={"stamps": card.stamps})
+    if request.method == "POST":
+        if request.POST.get("aksi") == "hapus":
+            card.delete()
+            log.info("Toko #%s: kartu stempel #%s dihapus pemilik.", store.pk, pk)
+            return redirect(_url("toko:stempel", store, ok="stempel-hapus"))
+        if form.is_valid():
+            stamps.set_stamps(card, form.cleaned_data["stamps"], note=form.cleaned_data["note"], by="pemilik")
+            return redirect(_url("toko:stempel-kartu", store, card.pk, ok="stempel-koreksi"))
+    return _render(
+        request,
+        "toko/stempel_kartu.html",
+        {
+            "card": card,
+            "program": program,
+            "card_status": stamps.status(card, program) if program else None,
+            "form": form,
+            "events": Paginator(card.events.select_related("sale"), 50).get_page(request.GET.get("hal")),
+            "page_title": f"Kartu {card.phone_display} — {store.name}",
+        },
+        status=400 if form.errors else 200,
+    )
+
+
+@require_safe
+@owner_view("stempel")
+def stempel_poster(request, store: Store):
+    """Poster QR untuk ditempel di kasir/meja (dicetak dari browser)."""
+    program = stamps.program_of(store)
+    if program is None:
+        return redirect(_url("toko:stempel", store))
+    return render(
+        request,
+        "toko/stempel_poster.html",
+        {"store": store, "program": program, "qr": stamps.qr_svg(store), "public_url": stamps.public_url(store),
+         "back_url": _url("toko:stempel", store)},
+    )
