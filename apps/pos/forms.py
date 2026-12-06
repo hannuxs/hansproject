@@ -15,6 +15,7 @@ from apps.core.images import ImageRule, process_image
 from . import barcodes, palette, services, subdomains
 from .cashier_auth import set_pin
 from .models import (
+    MAX_CASHIERS,
     MAX_PRICE,
     MAX_QTY,
     Cashier,
@@ -243,6 +244,86 @@ class ProductForm(forms.ModelForm):
         return obj
 
 
+class ReviewSettingsForm(forms.ModelForm):
+    """Jumlah barang hitung stok harian (batas diskon & selisih kas diatur di menu Kasir)."""
+
+    class Meta:
+        model = Store
+        fields = ["daily_count_size"]
+
+
+class CashierRulesForm(forms.ModelForm):
+    """Aturan kasir: batas diskon yang perlu persetujuan (sesudahnya), shift, hitung stok oleh kasir."""
+
+    class Meta:
+        model = Store
+        fields = ["review_discount_pct", "require_shift", "shift_tolerance", "cashier_count"]
+
+
+MONEY_ATTRS = {"inputmode": "numeric", "autocomplete": "off", "placeholder": "0"}
+
+
+def parse_money(value: str, *, required: bool = True) -> int | None:
+    """"150.000" / "Rp150000" -> 150000. Kosong -> None (atau error bila wajib)."""
+    digits = re.sub(r"[^0-9]", "", value or "")
+    if not digits:
+        if required:
+            raise ValidationError("Isi jumlah uang (boleh 0).")
+        return None
+    if len(digits) > 10 or int(digits) > MAX_PRICE:
+        raise ValidationError("Jumlah terlalu besar.")
+    return int(digits)
+
+
+class ShiftOpenForm(forms.Form):
+    opening_cash = forms.CharField(
+        label="Modal awal di laci (Rp)", max_length=16, widget=forms.TextInput(attrs=MONEY_ATTRS),
+        help_text="Hitung uang kembalian yang ada di laci sebelum mulai berjualan.",
+    )
+
+    def clean_opening_cash(self):
+        return parse_money(self.cleaned_data["opening_cash"])
+
+
+class ShiftCloseForm(forms.Form):
+    counted_cash = forms.CharField(
+        label="Uang tunai di laci sekarang (Rp)", max_length=16, widget=forms.TextInput(attrs=MONEY_ATTRS),
+        help_text="Hitung SEMUA uang tunai di laci, termasuk modal awal. Jangan dikurangi apa pun.",
+    )
+    note = forms.CharField(
+        label="Catatan (opsional)", max_length=200, required=False,
+        widget=forms.TextInput(attrs={"placeholder": "Contoh: Rp15.000 dipakai beli es batu, nota di laci"}),
+    )
+
+    def clean_counted_cash(self):
+        return parse_money(self.cleaned_data["counted_cash"])
+
+
+class ShiftCheckForm(forms.Form):
+    owner_note = forms.CharField(
+        label="Catatan pemeriksaan (opsional)", max_length=200, required=False,
+        widget=forms.TextInput(attrs={"placeholder": "Contoh: kurang Rp5.000 karena kembalian salah, sudah dibicarakan"}),
+    )
+
+
+class VoidRequestForm(forms.Form):
+    reason = forms.CharField(
+        label="Alasan pembatalan", min_length=3, max_length=200,
+        widget=forms.TextInput(attrs={"placeholder": "Contoh: pelanggan batal beli, uang sudah dikembalikan"}),
+    )
+
+
+class DecisionForm(forms.Form):
+    note = forms.CharField(label="Catatan (opsional)", max_length=200, required=False)
+
+
+class ReviewForm(forms.Form):
+    note = forms.CharField(
+        label="Catatan tindak lanjut (opsional)", max_length=300, required=False,
+        widget=forms.Textarea(attrs={"rows": 2, "placeholder": "Contoh: diskon besar Kamis sudah ditanyakan, untuk pelanggan tetap."}),
+    )
+
+
 class StockForm(forms.Form):
     """Perubahan stok di luar penjualan. Alasan dipilih (bisa direkap), bukan diketik bebas.
 
@@ -320,9 +401,9 @@ class NewStoreForm(forms.Form):
 
 
 class CashierForm(forms.ModelForm):
-    """Akun kasir toko (satu per toko): nama pengguna + PIN 6 angka, dibuat pemilik.
+    """Akun kasir per karyawan: nama, nama pengguna + PIN 6 angka, dibuat pemilik.
 
-    Akun yang sama bisa dipakai masuk di banyak perangkat sekaligus.
+    Satu akun bisa dipakai masuk di beberapa perangkat, tetapi sebaiknya SATU orang satu akun.
     """
 
     pin = forms.CharField(
@@ -336,7 +417,7 @@ class CashierForm(forms.ModelForm):
 
     class Meta:
         model = Cashier
-        fields = ["username", "is_active"]
+        fields = ["name", "username", "is_active"]
         labels = {"is_active": "Akun kasir aktif"}
         help_texts = {"username": "Dipakai kasir untuk masuk. Huruf kecil, angka, titik, minus. Contoh: kasir"}
         widgets = {"username": forms.TextInput(attrs={"autocapitalize": "none", "autocomplete": "off", "spellcheck": "false"})}
@@ -353,10 +434,15 @@ class CashierForm(forms.ModelForm):
             del self.fields["is_active"]
 
     def clean_username(self):
-        return self.cleaned_data["username"].strip().lower()
+        username = self.cleaned_data["username"].strip().lower()
+        if self.store.pk and Cashier.objects.filter(store=self.store, username=username).exclude(pk=self.instance.pk).exists():
+            raise ValidationError("Nama pengguna ini sudah dipakai kasir lain di toko ini.")
+        return username
 
     def clean(self):
         cleaned = super().clean()
+        if not self.instance.pk and self.store.pk and self.store.cashiers.count() >= MAX_CASHIERS:
+            raise ValidationError(f"Maksimal {MAX_CASHIERS} akun kasir per toko. Nonaktifkan atau pakai ulang akun lama.")
         pin, pin2 = cleaned.get("pin", ""), cleaned.get("pin2", "")
         if pin or pin2 or not self.instance.pk:
             if not re.fullmatch(r"\d{6}", pin):

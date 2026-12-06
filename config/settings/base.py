@@ -228,10 +228,10 @@ CONTENT_SECURITY_POLICY = {
     "object-src": ["'none'"],
 }
 PERMISSIONS_POLICY = (
-    "accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), "
+    "accelerometer=(), autoplay=(), bluetooth=(), camera=(), display-capture=(), encrypted-media=(), "
     "fullscreen=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), "
     "midi=(), payment=(), picture-in-picture=(), publickey-credentials-get=(), "
-    "screen-wake-lock=(), sync-xhr=(), usb=(), interest-cohort=(), browsing-topics=()"
+    "screen-wake-lock=(), serial=(), sync-xhr=(), usb=(), interest-cohort=(), browsing-topics=()"
 )
 
 # ---------------------------------------------------------------------------

@@ -4,8 +4,33 @@
   <div class="stat glass"><span>Penjualan hari ini</span><b>{{ today.revenue|rupiah }}</b><small>{{ today.count }} transaksi</small></div>
   <div class="stat glass"><span>Penjualan bulan ini</span><b>{{ month.revenue|rupiah }}</b><small>{{ month.count }} transaksi</small></div>
   <div class="stat glass"><span>Barang dijual</span><b>{{ product_count }}</b><small><a href="{% url 'toko:barang' store.subdomain %}">Kelola barang</a></small></div>
-  <div class="stat glass"><span>Akun kasir</span><b>{% if cashier %}{{ cashier.username }}{% else %}Belum ada{% endif %}</b><small>{% if cashier %}{{ devices }} perangkat sedang masuk · {% endif %}<a href="{% url 'toko:kasir' store.subdomain %}">Kelola kasir</a></small></div>
+  <div class="stat glass"><span>Akun kasir aktif</span><b>{% if cashier_count %}{{ cashier_count }}{% else %}Belum ada{% endif %}</b><small>{% if cashier_count %}{{ devices }} perangkat sedang masuk · {% endif %}<a href="{% url 'toko:kasir' store.subdomain %}">Kelola kasir</a></small></div>
 </section>
+
+{% if daily_enabled or last_review or pending_count or open_shifts %}
+<section class="akun-card glass" aria-labelledby="tugas-title">
+  <h2 id="tugas-title">{% icon "shield" %} Tugas pemilik</h2>
+  <ul class="mini-list owner-tasks" role="list">
+    {% if pending_count %}
+      <li><a href="{% url 'toko:persetujuan' store.subdomain %}"><span><b>Persetujuan dari kasir</b><small class="muted">{{ pending_count }} diskon/pembatalan menunggu keputusan Anda. Transaksinya sudah tersimpan; tidak ada pembeli yang menunggu.</small></span><span class="status status-wait">{{ pending_count }}</span></a></li>
+    {% endif %}
+    {% for sh in open_shifts %}
+      <li><a href="{% url 'toko:shift-detail' store.subdomain sh.pk %}"><span><b>Shift {{ sh.cashier_name }} masih buka</b><small class="muted">sejak {{ sh.opened_at|date:"D j M, H:i" }}</small></span><span class="status status-{% if sh.overdue %}off{% else %}ok{% endif %}">{% if sh.overdue %}Lewat 24 jam{% else %}Buka{% endif %}</span></a></li>
+    {% endfor %}
+    {% if daily_enabled %}
+      <li>{% if daily_done %}
+        <a href="{% url 'toko:barang-hitung-hasil' store.subdomain daily_done.pk %}"><span><b>Hitung stok hari ini</b><small class="muted">Sudah dikerjakan {{ daily_done.created_at|date:"H:i" }} · {% if daily_done.mismatched %}{{ daily_done.mismatched }} barang selisih{% else %}semua cocok{% endif %}</small></span><span class="status status-ok">Selesai</span></a>
+      {% else %}
+        <a href="{% url 'toko:barang-hitung' store.subdomain %}?harian=1"><span><b>Hitung stok hari ini</b><small class="muted">{{ store.daily_count_size }} barang acak pilihan aplikasi, ± 5 menit. Angka di aplikasi disembunyikan.</small></span><span class="status status-wait">Mulai</span></a>
+      {% endif %}</li>
+    {% endif %}
+    {% if last_review %}
+      <li><a href="{% url 'toko:tinjauan' store.subdomain %}?minggu={{ last_review.start|date:'Y-m-d' }}"><span><b>Tinjauan minggu lalu</b><small class="muted">{{ last_review.start|date:"j M" }} – {{ last_review.end|date:"j M" }} · {% if last_review.done %}ditinjau {{ last_review.done.reviewed_at|date:"j M" }}{% elif last_review.findings %}{{ last_review.findings }} hal perlu dicek{% else %}tidak ada yang perlu dicek{% endif %}</small></span>
+        {% if last_review.done %}<span class="status status-ok">Selesai</span>{% else %}<span class="status status-wait">Buka</span>{% endif %}</a></li>
+    {% endif %}
+  </ul>
+</section>
+{% endif %}
 
 <section class="akun-card glass" aria-labelledby="terbaru-title">
   <div class="card-head">

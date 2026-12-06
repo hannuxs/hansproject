@@ -2,7 +2,7 @@
 {% load static %}
 {% comment %}
   Menu "Toko": semua toko, dikelompokkan per langganan (paket). Satu toko = satu alamat
-  kasir (subdomain) + satu akun kasir + barang & laporan sendiri.
+  kasir (subdomain) + akun kasir per karyawan + barang & laporan sendiri.
 {% endcomment %}
 {% block head_extra %}{{ block.super }}<link rel="stylesheet" href="{% static 'css/toko.css' %}">{% endblock %}
 {% block akun %}

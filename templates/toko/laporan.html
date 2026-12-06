@@ -4,6 +4,8 @@
   <div class="card-head">
     <h2 id="lap-title">{% icon "chart" %} Laporan penjualan</h2>
     <div class="head-actions">
+      <a class="btn btn-sm" href="{% url 'toko:tinjauan' store.subdomain %}">{% icon "shield" %}<span>Tinjauan mingguan</span></a>
+      <a class="btn btn-sm btn-ghost" href="{% url 'toko:shift' store.subdomain %}">{% icon "clock" %}<span>Shift kasir</span></a>
       <a class="btn btn-sm btn-ghost" href="{% url 'toko:laporan-unduh' store.subdomain %}?{{ query }}">{% icon "file" %}<span>Unduh transaksi (Excel/CSV)</span></a>
       <a class="btn btn-sm btn-ghost" href="{% url 'toko:laporan-unduh' store.subdomain %}?{% if query %}{{ query }}&amp;{% endif %}jenis=barang">{% icon "file" %}<span>Unduh per barang</span></a>
     </div>
@@ -56,6 +58,31 @@
     {% else %}<p class="empty">Belum ada penjualan.</p>{% endif %}
   </section>
 </div>
+
+{% if cashier_report %}
+<section class="akun-card glass" aria-labelledby="per-kasir-title">
+  <h2 id="per-kasir-title">{% icon "user" %} Per kasir</h2>
+  <p class="field-help">Bandingkan antar kasir pada jam kerja yang mirip. Angka yang jauh berbeda (diskon, pembatalan, selisih kas) layak ditanyakan, bukan langsung dituduhkan.</p>
+  <div class="table-wrap scroll-hint-x">
+    <table class="data-table cashier-report">
+      <thead><tr><th scope="col">Kasir</th><th scope="col" class="num">Transaksi</th><th scope="col" class="num">Penjualan</th><th scope="col" class="num">Diskon</th><th scope="col" class="num">Ditolak / menunggu</th><th scope="col" class="num">Dibatalkan</th><th scope="col" class="num">Selisih kas</th></tr></thead>
+      <tbody>
+        {% for r in cashier_report %}
+          <tr>
+            <th scope="row">{{ r.name }}</th>
+            <td class="num">{{ r.count }}</td>
+            <td class="num">{{ r.revenue|rupiah }}</td>
+            <td class="num">{{ r.discount_count }} · {{ r.discount|rupiah }}</td>
+            <td class="num">{{ r.approval_rejected }} / {{ r.approval_pending }}</td>
+            <td class="num">{{ r.void_count }}{% if r.void_requests %} <small class="muted">({{ r.void_requests }} diajukan)</small>{% endif %}</td>
+            <td class="num">{% if r.shifts %}<span class="{% if r.shift_off %}diff-bad{% elif r.shift_diff %}diff-mild{% else %}diff-ok{% endif %}">{{ r.shift_diff|rupiah_signed }}</span> <small class="muted">({{ r.shifts }} shift)</small>{% else %}–{% endif %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
 
 {% if stock_report.rows or stock_report.counts %}
 <section class="akun-card glass" aria-labelledby="stok-lap-title">

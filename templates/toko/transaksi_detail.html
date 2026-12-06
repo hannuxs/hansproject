@@ -11,6 +11,7 @@
   <ul class="kv" role="list">
     <li><span>Waktu</span><b>{{ sale.created_at|date:"j F Y, H:i" }}</b></li>
     <li><span>Kasir</span><b>{{ sale.cashier_name }}</b></li>
+    {% if sale.shift_id %}<li><span>Shift</span><b><a href="{% url 'toko:shift-detail' store.subdomain sale.shift_id %}">lihat shift</a></b></li>{% endif %}
     <li><span>Cara bayar</span><b>{{ sale.get_method_display }}</b></li>
   </ul>
   <div class="table-wrap scroll-hint-x">
@@ -31,6 +32,22 @@
   {% if sale.is_void %}
     <p class="alert" role="note">{% icon "info" %}<span>Dibatalkan {{ sale.voided_at|date:"j M Y, H:i" }}. Alasan: {{ sale.void_reason }}. Transaksi ini tidak dihitung di laporan.</span></p>
   {% endif %}
+  {% for a in approvals %}
+    <div class="approval-box">
+      <p><span class="status status-{% if a.status == 'setuju' %}ok{% elif a.status == 'tolak' %}off{% else %}wait{% endif %}">{{ a.get_status_display }}</span>
+        <b>{{ a.get_kind_display }}</b>{% if a.kind == "diskon" %} {{ a.amount|rupiah }}{% endif %} · diajukan kasir {{ a.requested_by|default:"-" }} {{ a.created_at|date:"j M, H:i" }}
+        <br><span class="muted small">Alasan: {{ a.reason|default:"-" }}{% if a.note %} · catatan Anda: {{ a.note }}{% endif %}</span></p>
+      {% if a.is_pending and store.can_edit %}
+        <form method="post" action="{% url 'toko:persetujuan' store.subdomain %}" class="approval-form" novalidate>
+          {% csrf_token %}<input type="hidden" name="id" value="{{ a.pk }}"><input type="hidden" name="kembali" value="transaksi">
+          <label class="visually-hidden" for="note-{{ a.pk }}">Catatan</label>
+          <input id="note-{{ a.pk }}" type="text" name="note" maxlength="200" placeholder="Catatan (opsional)">
+          <button class="btn btn-sm" type="submit" name="aksi" value="setuju">{% icon "check" %}<span>{% if a.kind == "batal" %}Setujui batal{% else %}Setujui{% endif %}</span></button>
+          <button class="btn btn-sm btn-ghost" type="submit" name="aksi" value="tolak">{% icon "x" %}<span>Tolak</span></button>
+        </form>
+      {% endif %}
+    </div>
+  {% endfor %}
   <div class="akun-actions">
     <a class="btn btn-sm" href="{% url 'toko:transaksi-struk' store.subdomain sale.pk %}">{% icon "printer" %}<span>Lihat / cetak struk</span></a>
     <a class="btn btn-sm btn-ghost" href="{% url 'toko:transaksi' store.subdomain %}">Kembali</a>

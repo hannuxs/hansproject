@@ -21,11 +21,14 @@ from .models import (
     DELETE_AFTER_DAYS,
     MAX_PRICE,
     MAX_QTY,
+    Approval,
     Cashier,
     CashierSession,
+    CountPlan,
     Product,
     Sale,
     SaleItem,
+    Shift,
     StockCount,
     StockMove,
     Store,
@@ -41,6 +44,15 @@ MAX_CATEGORIES_PER_STORE = 100
 MAX_COUNT_ITEMS = 200  # barang per sekali hitung stok
 START_COUNT_NOTE = "Mulai hitung stok"
 CLIENT_KEY_RE = re.compile(r"^[A-Za-z0-9-]{8,40}$")
+# Alasan diskon di atas batas (dipilih kasir dengan satu ketukan; "Lainnya" boleh ditulis sendiri).
+DISCOUNT_REASONS = [
+    "Pelanggan tetap",
+    "Barang cacat / hampir kedaluwarsa",
+    "Promo toko",
+    "Beli banyak (grosir)",
+    "Disuruh pemilik",
+]
+NO_REASON = "(alasan tidak diisi)"
 
 
 # ---------------------------------------------------------------------------
@@ -299,6 +311,8 @@ def checkout(cashier: Cashier, payload: dict) -> CheckoutResult:
     if discount == 0:
         discount_type, discount_value = "", 0
     total = subtotal - discount
+    needs_approval = discount_needs_approval(store, subtotal, discount)
+    discount_reason = _clean_text(payload.get("discount_reason"), 120) or NO_REASON
 
     method = str(payload.get("method") or "")
     if method not in Sale.METHOD_KEYS:
@@ -318,6 +332,7 @@ def checkout(cashier: Cashier, payload: dict) -> CheckoutResult:
                 store=store,
                 cashier=cashier,
                 cashier_name=cashier.username,
+                shift=_shift_for_sale(cashier),
                 number=f"{seq:05d}",
                 client_key=key,
                 subtotal=subtotal,
@@ -337,6 +352,10 @@ def checkout(cashier: Cashier, payload: dict) -> CheckoutResult:
             )
             _move_stock([(product, -qty) for product, qty, _ in lines if product.track_stock], StockMove.KIND_SALE,
                         sale=sale, by=cashier.username)
+            if needs_approval:
+                # Tidak menunggu pemilik: transaksi sudah sah, pemilik memutuskan belakangan.
+                Approval.objects.create(store=store, sale=sale, kind=Approval.KIND_DISCOUNT, reason=discount_reason,
+                                        amount=discount, cashier=cashier, requested_by=cashier.username)
     except IntegrityError:
         # Tombol Bayar terkirim dua kali bersamaan: pakai transaksi yang sudah tersimpan.
         existing = Sale.objects.filter(store=store, client_key=key).first()
@@ -344,6 +363,25 @@ def checkout(cashier: Cashier, payload: dict) -> CheckoutResult:
             raise
         return CheckoutResult(existing, duplicate=True)
     return CheckoutResult(sale)
+
+
+def _clean_text(value, limit: int) -> str:
+    return " ".join(str(value or "").split())[:limit]
+
+
+def discount_needs_approval(store: Store, subtotal: int, discount: int) -> bool:
+    """Diskon >= batas toko (persen dari subtotal) perlu persetujuan pemilik, SESUDAH transaksi."""
+    return discount > 0 and discount * 100 >= subtotal * store.review_discount_pct
+
+
+def _shift_for_sale(cashier: Cashier) -> Shift | None:
+    """Shift kasir yang sedang buka. Bila toko mewajibkan shift tetapi belum dibuka (mis. ditutup pemilik
+    di tengah hari), shift dibuka otomatis supaya pembayaran TIDAK pernah tertahan."""
+    shift = open_shift_of(cashier)
+    if shift is None and cashier.store.require_shift:
+        shift = Shift.objects.create(store=cashier.store, cashier=cashier, cashier_name=cashier.username,
+                                     opened_by=Shift.BY_SYSTEM, note="Dibuka otomatis saat transaksi (modal tidak diisi)")
+    return shift
 
 
 def _move_stock(changes: list[tuple[Product, int]], kind: str, *, sale: Sale | None = None, by: str = "",
@@ -430,8 +468,26 @@ def pick_for_count(store: Store, n: int, now: datetime | None = None) -> list[in
     return [pk for _, pk in keyed[:n]]
 
 
+def daily_plan(store: Store, today: date | None = None, *, create: bool = True) -> CountPlan | None:
+    """Daftar hitung stok hari ini. Dibuat (diacak) sekali saat pertama dibuka, lalu tetap seharian."""
+    if not store.daily_count_size:
+        return None
+    today = today or timezone.localdate()
+    plan = CountPlan.objects.filter(store=store, day=today).first()
+    if plan or not create:
+        return plan
+    ids = pick_for_count(store, store.daily_count_size)
+    if not ids:
+        return None
+    try:
+        with transaction.atomic():
+            return CountPlan.objects.create(store=store, day=today, product_ids=",".join(map(str, ids)))
+    except IntegrityError:  # dibuka bersamaan di dua perangkat
+        return CountPlan.objects.get(store=store, day=today)
+
+
 def record_count(store: Store, counts: dict[int, int], *, source: str = StockCount.SOURCE_PICK,
-                 by: str = "pemilik") -> StockCount:
+                 by: str = "pemilik", plan: CountPlan | None = None) -> StockCount:
     """Simpan hasil hitung fisik. Stok disetel ke hasil hitung; selisihnya tercatat (jumlah & nilai).
 
     Barang yang belum "hitung stok" mulai dihitung dari angka ini (tidak dianggap selisih).
@@ -442,7 +498,7 @@ def record_count(store: Store, counts: dict[int, int], *, source: str = StockCou
         products = list(
             countable_products(store).select_for_update().filter(pk__in=list(counts)[:MAX_COUNT_ITEMS]).order_by("pk")
         )
-        sc = StockCount.objects.create(store=store, source=source, by=by[:40])
+        sc = StockCount.objects.create(store=store, source=source, by=by[:40], plan=plan)
         for p in products:
             counted = counts[p.pk]
             started = not p.track_stock
@@ -508,7 +564,7 @@ def build_stock_report(store: Store, start: date, end: date) -> StockReport:
     return report
 
 
-def void_sale(sale: Sale, reason: str) -> None:
+def void_sale(sale: Sale, reason: str, by: str = "pemilik") -> None:
     reason = " ".join((reason or "").split())[:200]
     if len(reason) < 3:
         raise CheckoutError("Tulis alasan pembatalan.")
@@ -521,11 +577,122 @@ def void_sale(sale: Sale, reason: str) -> None:
         sale.save(update_fields=["status", "void_reason", "voided_at"])
         # Stok barang dari transaksi ini dikembalikan (hanya yang memang dikurangi saat terjual).
         sold = sale.stock_moves.filter(kind=StockMove.KIND_SALE).select_related("product")
-        _move_stock([(m.product, -m.delta) for m in sold], StockMove.KIND_VOID, sale=sale, by="pemilik",
+        _move_stock([(m.product, -m.delta) for m in sold], StockMove.KIND_VOID, sale=sale, by=by,
                     note=f"Transaksi {sale.number} dibatalkan")
+        # Permintaan batal dari kasir (bila ada) ikut selesai.
+        sale.approvals.filter(kind=Approval.KIND_VOID, status=Approval.PENDING).update(
+            status=Approval.APPROVED, decided_at=sale.voided_at, decided_by=by[:40])
     from . import stamps
 
     stamps.revoke_for_sale(sale)  # stempel dari transaksi yang dibatalkan ikut ditarik
+
+
+# ---------------------------------------------------------------------------
+# Persetujuan pemilik (sesudah kejadian; antrian tidak pernah menunggu)
+# ---------------------------------------------------------------------------
+class ApprovalError(Exception):
+    pass
+
+
+VOID_REQUEST_DAYS = 2  # kasir bisa mengajukan batal untuk transaksi hari ini & kemarin
+
+
+def request_void(sale: Sale, cashier: Cashier, reason: str) -> Approval:
+    """Kasir mengajukan pembatalan. Transaksi TETAP tercatat sampai pemilik menyetujui."""
+    reason = _clean_text(reason, 200)
+    if len(reason) < 3:
+        raise ApprovalError("Tulis alasan pembatalan (minimal 3 huruf).")
+    if sale.is_void:
+        raise ApprovalError("Transaksi ini sudah dibatalkan.")
+    if sale.cashier_id != cashier.pk:
+        raise ApprovalError("Hanya kasir yang membuat transaksi ini yang bisa mengajukan pembatalan.")
+    if timezone.localtime(sale.created_at).date() < timezone.localdate() - timedelta(days=VOID_REQUEST_DAYS - 1):
+        raise ApprovalError("Transaksi ini sudah lewat. Minta pemilik toko membatalkannya.")
+    try:
+        with transaction.atomic():
+            return Approval.objects.create(store=sale.store, sale=sale, kind=Approval.KIND_VOID, reason=reason,
+                                           amount=sale.total, cashier=cashier, requested_by=cashier.username)
+    except IntegrityError:
+        raise ApprovalError("Pembatalan transaksi ini sudah pernah diajukan.") from None
+
+
+def decide(approval: Approval, approve: bool, note: str = "", by: str = "pemilik") -> Approval:
+    """Pemilik menyetujui / menolak. Setuju batal = transaksi dibatalkan (stok & stempel kembali)."""
+    if not approval.is_pending:
+        return approval
+    note = _clean_text(note, 200)
+    if approval.kind == Approval.KIND_VOID and approve:
+        void_sale(approval.sale, f"Diajukan kasir {approval.requested_by}: {approval.reason}", by=by)
+        approval.refresh_from_db()
+        if note:
+            Approval.objects.filter(pk=approval.pk).update(note=note)
+            approval.note = note
+        return approval
+    approval.status = Approval.APPROVED if approve else Approval.REJECTED
+    approval.decided_at = timezone.now()
+    approval.decided_by = by[:40]
+    approval.note = note
+    approval.save(update_fields=["status", "decided_at", "decided_by", "note"])
+    return approval
+
+
+def pending_approvals(store: Store):
+    return store.approvals.filter(status=Approval.PENDING)
+
+
+# ---------------------------------------------------------------------------
+# Shift kasir + setoran hitung buta
+# ---------------------------------------------------------------------------
+class ShiftError(Exception):
+    pass
+
+
+def open_shift_of(cashier: Cashier) -> Shift | None:
+    return Shift.objects.filter(cashier=cashier, closed_at__isnull=True).order_by("-opened_at").first()
+
+
+def open_shift(cashier: Cashier, opening_cash: int) -> Shift:
+    with transaction.atomic():
+        Cashier.objects.select_for_update().filter(pk=cashier.pk).first()  # cegah dua shift dibuka bersamaan
+        if open_shift_of(cashier):
+            raise ShiftError("Shift Anda masih buka. Tutup dulu sebelum membuka shift baru.")
+        return Shift.objects.create(store=cashier.store, cashier=cashier, cashier_name=cashier.username,
+                                    opening_cash=opening_cash)
+
+
+def shift_totals(shift: Shift) -> dict:
+    """Angka sistem untuk satu shift (hanya untuk pemilik)."""
+    done = shift.sales.filter(status=Sale.STATUS_DONE)
+    agg = done.aggregate(n=Count("id"), cash=Sum("total", filter=Q(method=Sale.METHOD_CASH)),
+                         other=Sum("total", filter=~Q(method=Sale.METHOD_CASH)))
+    cash = agg["cash"] or 0
+    return {"count": agg["n"] or 0, "cash": cash, "noncash": agg["other"] or 0, "expected": shift.opening_cash + cash}
+
+
+def close_shift(shift: Shift, counted_cash: int | None, note: str = "", by: str = Shift.BY_CASHIER) -> Shift:
+    """Tutup shift. ``counted_cash`` = uang laci yang dihitung kasir TANPA melihat angka sistem
+    (None bila ditutup pemilik tanpa hitungan). Selisih hanya ditampilkan ke pemilik."""
+    with transaction.atomic():
+        shift = Shift.objects.select_for_update().get(pk=shift.pk)
+        if not shift.is_open:
+            raise ShiftError("Shift ini sudah ditutup.")
+        t = shift_totals(shift)
+        shift.closed_at = timezone.now()
+        shift.closed_by = by
+        shift.sales_count, shift.cash_total, shift.noncash_total = t["count"], t["cash"], t["noncash"]
+        shift.expected_cash = t["expected"]
+        shift.counted_cash = counted_cash
+        shift.difference = None if counted_cash is None else counted_cash - t["expected"]
+        shift.note = _clean_text(note, 200) or shift.note
+        shift.save()
+    return shift
+
+
+def check_shift(shift: Shift, note: str) -> Shift:
+    shift.checked_at = timezone.now()
+    shift.owner_note = _clean_text(note, 200)
+    shift.save(update_fields=["checked_at", "owner_note"])
+    return shift
 
 
 # ---------------------------------------------------------------------------
@@ -642,6 +809,41 @@ def build_report(store: Store, start: date, end: date) -> Report:
     return report
 
 
+def build_cashier_report(store: Store, start: date, end: date) -> list[dict]:
+    """Per kasir (berdasarkan nama pengguna saat transaksi): penjualan, diskon, pembatalan, shift."""
+    lo, hi = _bounds(start, end)
+    rows: dict[str, dict] = {}
+
+    def row(name: str) -> dict:
+        return rows.setdefault(name or "-", {
+            "name": name or "-", "count": 0, "revenue": 0, "discount_count": 0, "discount": 0,
+            "approval_pending": 0, "approval_rejected": 0, "void_count": 0, "void_total": 0, "void_requests": 0,
+            "shifts": 0, "shift_diff": 0, "shift_off": 0,
+        })
+
+    base = sales_in_range(store, start, end)
+    for r in base.filter(status=Sale.STATUS_DONE).values("cashier_name").annotate(
+            n=Count("id"), t=Sum("total"), dn=Count("id", filter=Q(discount__gt=0)), d=Sum("discount")):
+        x = row(r["cashier_name"])
+        x["count"], x["revenue"], x["discount_count"], x["discount"] = r["n"], r["t"] or 0, r["dn"], r["d"] or 0
+    for r in base.filter(status=Sale.STATUS_VOID).values("cashier_name").annotate(n=Count("id"), t=Sum("total")):
+        x = row(r["cashier_name"])
+        x["void_count"], x["void_total"] = r["n"], r["t"] or 0
+    approvals = store.approvals.filter(created_at__gte=lo, created_at__lt=hi)
+    for r in approvals.values("requested_by").annotate(
+            p=Count("id", filter=Q(status=Approval.PENDING)), rj=Count("id", filter=Q(status=Approval.REJECTED)),
+            v=Count("id", filter=Q(kind=Approval.KIND_VOID))):
+        x = row(r["requested_by"])
+        x["approval_pending"], x["approval_rejected"], x["void_requests"] = r["p"], r["rj"], r["v"]
+    for sh in store.shifts.filter(closed_at__gte=lo, closed_at__lt=hi):
+        x = row(sh.cashier_name)
+        x["shifts"] += 1
+        if sh.difference is not None:
+            x["shift_diff"] += sh.difference
+            x["shift_off"] += int(sh.off_limit(store.shift_tolerance))
+    return sorted(rows.values(), key=lambda x: (-x["revenue"], x["name"]))
+
+
 # ---------------------------------------------------------------------------
 # Pembersihan data toko yang tidak diperpanjang
 # ---------------------------------------------------------------------------
@@ -700,6 +902,8 @@ def _totals(qs) -> dict:
 
 
 def overview(stores, today: date | None = None, trend_days: int = 14) -> Overview:
+    from .review import review_needed  # review.py memakai modul ini
+
     today = today or timezone.localdate()
     stores = [s for s in stores if s.state(today) != Store.STATE_DELETED]
     data = Overview(stores=stores)
@@ -752,6 +956,8 @@ def overview(stores, today: date | None = None, trend_days: int = 14) -> Overvie
     # Masa aktif berlaku per langganan: cukup satu peringatan per langganan.
     seen: set[int] = set()
     with_cashier = set(Cashier.objects.filter(store__in=stores).values_list("store_id", flat=True))
+    waiting = {r["store"]: r["n"] for r in Approval.objects.filter(store__in=stores, status=Approval.PENDING)
+               .values("store").annotate(n=Count("id"))}
     for store in stores:
         sub = store.subscription
         if sub.pk not in seen:
@@ -768,4 +974,9 @@ def overview(stores, today: date | None = None, trend_days: int = 14) -> Overvie
                 data.alerts.append((store, label, "wait", f"Masa aktif tinggal {sub.days_left} hari."))
         if store.is_active and store.pk not in with_cashier:
             data.alerts.append((store, store.name, "wait", "Belum ada akun kasir. Buat di menu Kasir."))
+        if waiting.get(store.pk):
+            data.alerts.append((store, "Persetujuan", "wait",
+                                f"{waiting[store.pk]} diskon/pembatalan dari kasir menunggu keputusan Anda."))
+        if store.is_active and review_needed(store, today):
+            data.alerts.append((store, "Tinjauan", "wait", "Tinjauan mingguan belum dibuka. Luangkan 15 menit di Ringkasan toko."))
     return data

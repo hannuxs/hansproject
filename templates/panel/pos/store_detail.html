@@ -9,7 +9,7 @@
     <li><span>Data dihapus setelah</span><b>{{ object.delete_on|date:"j M Y" }}</b></li>
     <li><span>Pemilik</span><b><a href="{% url 'panel:pelanggan-update' object.owner_id %}">{{ object.owner.display_name }}</a> · {{ object.owner.email }} · {{ object.owner.phone_display|default:"–" }}</b></li>
     <li><span>Toko lain di langganan ini</span><b>{% for s in object.subscription.stores.all %}{% if s.pk != object.pk %}<a href="{% url 'panel:toko-update' s.pk %}">{{ s.name }}</a> ({{ s.host }}{% if not s.is_active %}, nonaktif{% endif %}){% if not forloop.last %}, {% endif %}{% endif %}{% empty %}–{% endfor %}</b></li>
-    <li><span>Akun kasir</span><b>{% with c=object.cashier_or_none %}{% if c %}{{ c.username }}{% if not c.is_active %} (nonaktif){% endif %}{% else %}belum dibuat{% endif %}{% endwith %}</b></li>
+    <li><span>Akun kasir</span><b>{% for c in object.cashiers.all %}{{ c.username }}{% if not c.is_active %} (nonaktif){% endif %}{% if not forloop.last %}, {% endif %}{% empty %}belum dibuat{% endfor %}</b></li>
     <li><span>Barang</span><b>{{ object.products.count }}</b></li>
     <li><span>Transaksi</span><b>{{ object.sales.count }}</b></li>
     <li><span>Dibuat</span><b>{{ object.created_at|date:"j M Y, H:i" }}</b></li>

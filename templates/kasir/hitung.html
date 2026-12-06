@@ -1,0 +1,55 @@
+{% extends "kasir/base.html" %}
+{% load static %}
+{% block title %}Hitung stok — {{ store.name }}{% endblock %}
+{% block head_extra %}
+{% if rows %}
+<link rel="stylesheet" href="{% static 'css/scanner.css' %}">
+<script src="{% static 'js/ean-decoder.js' %}" defer></script>
+<script src="{% static 'js/scanner.js' %}" defer></script>
+<script src="{% static 'js/toko-hitung.js' %}" defer></script>
+{% endif %}
+{% endblock %}
+{% block body %}
+<div class="k-wrap">
+  <p class="k-back"><a href="{% url 'kasir:pos' %}">{% icon "arrow-right" "icon-sm flip" %}<span>Kembali ke kasir</span></a></p>
+  <div class="k-card glass k-card-wide">
+    <p class="k-eyebrow">{{ store.name }} · {{ cashier.label }}</p>
+    <h1 class="k-title">Hitung stok hari ini</h1>
+    {% if thanks %}
+      <p class="alert alert-success" role="status">{% icon "check" %}<span>Terima kasih, hasil hitung tersimpan. Pemilik toko yang mencocokkan dengan catatan.</span></p>
+    {% elif off %}
+      <p class="k-muted">Tidak ada hitung stok untuk kasir hari ini.</p>
+    {% elif done %}
+      <p class="alert alert-success" role="status">{% icon "check" %}<span>Hitung stok hari ini sudah dikerjakan{% if done.by %} oleh {{ done.by }}{% endif %} ({{ done.created_at|date:"H:i" }}).</span></p>
+    {% else %}
+      <ol class="k-steps">
+        <li>Hitung barang yang <b>benar-benar ada</b> di rak, etalase, dan gudang. Angka di aplikasi sengaja tidak ditampilkan.</li>
+        <li>Isi jumlahnya, atau <b>scan setiap barang</b> (satu scan = tambah 1).</li>
+        <li>Kerjakan saat toko sepi. Ada pembeli? Simpan dulu yang sudah dihitung bila perlu; barang yang kosong dilewati.</li>
+      </ol>
+      <p class="count-toast" data-toast role="status" aria-live="polite" hidden></p>
+      {% if problem %}<p class="alert alert-error" role="alert">{% icon "alert" %}<span>{{ problem }}</span></p>{% endif %}
+      {% if has_errors %}<p class="alert alert-error" role="alert">{% icon "alert" %}<span>Ada jumlah yang belum benar. Periksa kolom bertanda merah.</span></p>{% endif %}
+      <button class="btn btn-ghost btn-sm" type="button" data-count-scan hidden>{% icon "scan" %}<span>Scan barang</span></button>
+      <form method="post" class="k-count" novalidate data-count-form data-confirm="Simpan hasil hitung? Tidak bisa diulang hari ini.">
+        {% csrf_token %}
+        <table class="k-count-table">
+          <thead><tr><th scope="col">Barang</th><th scope="col">Jumlah</th></tr></thead>
+          <tbody>
+            {% for row in rows %}
+              <tr>
+                <td><label for="n{{ row.p.pk }}"><b>{{ row.p.name }}</b></label>
+                  <br><span class="k-muted">{% if row.p.code %}{{ row.p.code }} · {% endif %}{{ row.p.category.name|default:"Tanpa kategori" }}</span>
+                  {% if row.error %}<br><span class="errorlist">{{ row.error }}</span>{% endif %}</td>
+                <td><input id="n{{ row.p.pk }}" class="count-input{% if row.error %} is-invalid{% endif %}" type="text" inputmode="numeric" autocomplete="off" name="n{{ row.p.pk }}" value="{{ row.value }}" maxlength="9" data-code="{{ row.p.code }}" data-name="{{ row.p.name }}"{% if row.error %} aria-invalid="true"{% endif %}></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        <button class="btn btn-block" type="submit">{% icon "check" %}<span>Simpan hasil hitung</span></button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+<script src="{% static 'js/kasir.js' %}" defer></script>
+{% endblock %}

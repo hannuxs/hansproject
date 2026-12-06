@@ -1,0 +1,62 @@
+{% extends "toko/base.html" %}
+{% block toko %}
+<section class="akun-card glass" aria-labelledby="setuju-title">
+  <div class="card-head">
+    <h2 id="setuju-title">{% icon "shield" %} Persetujuan ({{ pending|length }} menunggu)</h2>
+    <div class="head-actions">
+      <a class="btn btn-sm btn-ghost" href="{% url 'toko:transaksi' store.subdomain %}">Semua transaksi</a>
+    </div>
+  </div>
+  <p class="field-help">Pembeli <b>tidak pernah</b> menunggu halaman ini: transaksinya sudah tersimpan. Di sini Anda memutuskan belakangan.
+    <b>Diskon</b> di atas {{ store.review_discount_pct }}% (atur di <a href="{% url 'toko:kasir' store.subdomain %}">Kasir → Aturan kasir</a>): setujui bila alasannya masuk akal; menolak tidak mengubah transaksi, tetapi tercatat atas nama kasirnya.
+    <b>Permintaan batal</b>: transaksi baru dibatalkan (stok & stempel kembali) setelah Anda setujui.</p>
+
+  {% if pending %}
+    {% if pending_discounts > 1 and store.can_edit %}
+      <form method="post" class="approval-all" data-confirm="Setujui {{ pending_discounts }} diskon sekaligus?">
+        {% csrf_token %}<input type="hidden" name="aksi" value="setuju-semua">
+        <button class="btn btn-sm btn-ghost" type="submit">{% icon "check" %}<span>Setujui semua diskon ({{ pending_discounts }})</span></button>
+      </form>
+    {% endif %}
+    <ul class="approval-list" role="list">
+      {% for a in pending %}
+        <li class="approval-item">
+          <div class="approval-main">
+            <span class="status status-wait">{% if a.kind == "batal" %}Minta batal{% else %}Diskon{% endif %}</span>
+            <div>
+              <a href="{% url 'toko:transaksi-detail' store.subdomain a.sale_id %}"><b>Struk {{ a.sale.number }}</b></a>
+              · {% if a.kind == "batal" %}{{ a.sale.total|rupiah }}{% else %}diskon {{ a.amount|rupiah }} dari {{ a.sale.subtotal|rupiah }}{% if a.sale.discount_type == "persen" %} ({{ a.sale.discount_value }}%){% endif %}{% endif %}
+              <br><span class="muted small">{{ a.created_at|date:"D j M, H:i" }} · kasir {{ a.requested_by|default:"-" }} · alasan: {{ a.reason|default:"-" }}</span>
+            </div>
+          </div>
+          {% if store.can_edit %}
+            <form method="post" class="approval-form" novalidate>
+              {% csrf_token %}<input type="hidden" name="id" value="{{ a.pk }}">
+              <label class="visually-hidden" for="note-{{ a.pk }}">Catatan</label>
+              <input id="note-{{ a.pk }}" type="text" name="note" maxlength="200" placeholder="Catatan (opsional)">
+              <button class="btn btn-sm" type="submit" name="aksi" value="setuju">{% icon "check" %}<span>{% if a.kind == "batal" %}Setujui batal{% else %}Setujui{% endif %}</span></button>
+              <button class="btn btn-sm btn-ghost" type="submit" name="aksi" value="tolak">{% icon "x" %}<span>Tolak</span></button>
+            </form>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="alert alert-success" role="status">{% icon "check" %}<span>Tidak ada yang menunggu keputusan.</span></p>
+  {% endif %}
+</section>
+
+<section class="akun-card glass" aria-labelledby="putus-title">
+  <h2 id="putus-title">{% icon "clock" %} Sudah diputuskan (30 terakhir)</h2>
+  {% if decided %}
+    <ul class="mini-list" role="list">
+      {% for a in decided %}
+        <li><a href="{% url 'toko:transaksi-detail' store.subdomain a.sale_id %}">
+          <span><b>Struk {{ a.sale.number }} · {{ a.get_kind_display }} {{ a.amount|rupiah }}</b><small class="muted">kasir {{ a.requested_by|default:"-" }} · {{ a.reason|default:"-" }}{% if a.note %} · catatan: {{ a.note }}{% endif %} · {{ a.decided_at|date:"j M, H:i" }}</small></span>
+          <span class="status status-{% if a.status == 'setuju' %}ok{% else %}off{% endif %}">{{ a.get_status_display }}</span>
+        </a></li>
+      {% endfor %}
+    </ul>
+  {% else %}<p class="empty">Belum ada.</p>{% endif %}
+</section>
+{% endblock %}

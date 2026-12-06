@@ -230,11 +230,11 @@ class Step:
 
 def setup_steps(store: Store) -> list[Step] | None:
     """Langkah 1–4. ``None`` bila semuanya sudah selesai (panduan disembunyikan)."""
-    cashier = store.cashier_or_none
+    has_cashier = store.has_cashier
     page = page_or_none(store)
     has_products = store.products.exists()
-    opened = bool(cashier) and (
-        store.sales.exists() or CashierSession.objects.filter(cashier=cashier).exists()
+    opened = has_cashier and (
+        store.sales.exists() or CashierSession.objects.filter(cashier__store=store).exists()
     )
     sub = store.subdomain
     steps = [
@@ -242,8 +242,8 @@ def setup_steps(store: Store) -> list[Step] | None:
              "Bisa dikelompokkan per kategori, misalnya Makanan dan Minuman.",
              "Tambah barang", reverse("toko:barang-baru", args=[sub]), has_products),
         Step(2, "Buat akun kasir",
-             "Anda menentukan nama pengguna dan PIN. Satu akun bisa dipakai di banyak HP/laptop sekaligus.",
-             "Buat akun kasir", reverse("toko:kasir", args=[sub]), bool(cashier)),
+             "Satu akun untuk setiap karyawan: Anda menentukan nama pengguna dan PIN-nya.",
+             "Buat akun kasir", reverse("toko:kasir", args=[sub]), has_cashier),
         Step(3, "Buka kasir di HP atau laptop",
              f"Buka {store.host}/kasir, lalu masuk dengan nama pengguna dan PIN tadi.",
              "Buka kasir", store.kasir_url, opened, external=True),

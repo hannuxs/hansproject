@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="{% static 'css/scanner.css' %}">
 <script src="{% static 'js/ean-decoder.js' %}" defer></script>
 <script src="{% static 'js/scanner.js' %}" defer></script>
+<script src="{% static 'js/printer.js' %}" defer></script>
 <script src="{% static 'js/kasir.js' %}" defer></script>
 {% endblock %}
 {% block body %}
@@ -13,11 +14,14 @@
   <header class="pos-top">
     <div class="pos-store">
       <b>{{ store.name }}</b>
-      <span>{{ store.name }} · {{ cashier.username }}</span>
+      <span>{{ cashier.label }}{% if shift %} · shift sejak {{ shift.opened_at|time:"H:i" }}{% endif %}</span>
     </div>
     <nav class="pos-nav" aria-label="Menu kasir">
+      {% if count_task %}<a class="pos-nav-btn has-dot" href="{% url 'kasir:hitung' %}">{% icon "list" %}<span>Hitung stok</span></a>{% endif %}
       {% if stamp_active %}<a class="pos-nav-btn" href="{% url 'kasir:stempel' %}">{% icon "star" %}<span>Stempel</span></a>{% endif %}
+      <a class="pos-nav-btn" href="{% url 'kasir:shift' %}">{% icon "clock" %}<span>{% if shift %}Tutup shift{% else %}Shift{% endif %}</span></a>
       <a class="pos-nav-btn" href="{% url 'kasir:riwayat' %}">{% icon "history" %}<span>Riwayat</span></a>
+      <a class="pos-nav-btn" href="{% url 'kasir:printer' %}">{% icon "printer" %}<span>Printer</span></a>
       <form method="post" action="{% url 'kasir:keluar' %}" data-confirm="Keluar dari kasir?">
         {% csrf_token %}
         <button class="pos-nav-btn" type="submit">{% icon "logout" %}<span>Keluar</span></button>
@@ -67,6 +71,12 @@
           </select>
           <input type="text" inputmode="numeric" autocomplete="off" data-disc-value aria-label="Nilai diskon" hidden>
         </div>
+        <div class="pos-disc-reason" data-disc-reason hidden>
+          <label for="pos-disc-reason">Diskon {{ store.review_discount_pct }}% ke atas: pilih alasannya</label>
+          <select id="pos-disc-reason" data-disc-reason-select><option value="">Pilih alasan…</option></select>
+          <input type="text" maxlength="120" autocomplete="off" placeholder="Tulis alasannya" aria-label="Alasan diskon" data-disc-reason-text hidden>
+          <small>Transaksi tetap langsung tersimpan. Pemilik toko memeriksanya nanti.</small>
+        </div>
         <div class="pos-row" data-disc-row hidden><span>Diskon</span><b data-discount>−Rp0</b></div>
         <div class="pos-row pos-total"><span>Total</span><b data-total>Rp0</b></div>
       </div>
@@ -107,6 +117,7 @@
         <li><span>Dibayar (<span data-done-method></span>)</span><b data-done-paid></b></li>
       </ul>
       <p class="pos-done-change">Kembalian <b data-done-change></b></p>
+      <p class="pos-done-note" data-done-approval hidden>{% icon "info" "icon-sm" %} Diskon tercatat dengan alasan Anda dan akan diperiksa pemilik toko.</p>
       {% if pos_data.stamp %}
         <form class="pos-stamp" data-stamp-form novalidate>
           <label for="pos-stamp-hp">{% icon "star" "icon-sm" %} Kartu stempel: nomor HP pelanggan</label>
@@ -118,7 +129,10 @@
           <button type="button" class="btn btn-sm btn-block stamp-redeem" data-stamp-redeem hidden></button>
         </form>
       {% endif %}
-      <a class="btn btn-block" href="#" data-done-receipt autofocus>{% icon "printer" %}<span>Cetak struk</span></a>
+      <p class="pos-print-status" data-done-print role="status" aria-live="polite" hidden></p>
+      <a class="btn btn-block" href="#" data-done-receipt autofocus>{% icon "printer" %}<span data-done-receipt-label>Cetak struk</span></a>
+      <p class="pos-print-alt" data-done-browser-row hidden><a href="#" data-done-browser>Cetak lewat dialog browser</a> · <a href="{% url 'kasir:printer' %}">Atur printer</a></p>
+      <p class="pos-print-alt" data-done-setup hidden>Printer tidak muncul? <a href="{% url 'kasir:printer' %}">Hubungkan printer</a></p>
       <form method="dialog"><button class="btn btn-ghost btn-block" data-new>{% icon "plus" %}<span>Transaksi baru</span></button></form>
   </dialog>
   {% csrf_token %}

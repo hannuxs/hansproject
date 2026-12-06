@@ -26,6 +26,7 @@
     <h2 class="form-sub">Akun kasir toko ini</h2>
     <p class="field-help">Kasir masuk di alamat di atas + <b>/kasir</b> dengan nama pengguna dan PIN ini. Satu akun bisa dipakai di banyak HP, tablet, atau laptop sekaligus.</p>
     {% if cashier_form.non_field_errors %}<div class="alert alert-error" role="alert">{% icon "alert" %}<div>{{ cashier_form.non_field_errors }}</div></div>{% endif %}
+    {{ cashier_form.name.as_field_group }}
     {{ cashier_form.username.as_field_group }}
     {{ cashier_form.pin.as_field_group }}
     {{ cashier_form.pin2.as_field_group }}

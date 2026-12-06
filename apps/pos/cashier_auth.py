@@ -1,7 +1,7 @@
 """Login kasir di subdomain toko (``<toko>.hansproject.app/kasir/``).
 
-- Satu toko = satu akun kasir: nama pengguna + PIN 6 angka, dibuat pemilik toko di
-  hansproject.app. Akun yang sama boleh masuk di banyak perangkat sekaligus.
+- Satu akun kasir per karyawan: nama pengguna (unik per toko) + PIN 6 angka, dibuat pemilik
+  toko di hansproject.app. Satu akun boleh masuk di beberapa perangkat sekaligus.
 - PIN disimpan sebagai hash (Argon2), tidak pernah disimpan apa adanya.
 - 5 kali salah: akun terkunci 15 menit. Ditambah batas percobaan per alamat IP.
 - Cookie ``hp_kasir`` TANPA atribut Domain, jadi hanya berlaku di subdomain

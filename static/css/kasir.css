@@ -75,7 +75,9 @@ body.k-page, body.pos-body {
 }
 .pos-nav-btn:hover { background: rgba(255, 255, 255, 0.28); color: var(--white); }
 .pos-nav-btn:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
-@media (max-width: 420px) { .pos-nav-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } }
+@media (max-width: 760px) { .pos-nav-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } }
+.pos-nav-btn.has-dot { position: relative; }
+.pos-nav-btn.has-dot::after { content: ""; position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); }
 .pos-warn { display: flex; gap: 8px; align-items: flex-start; padding: 10px var(--gutter); background: #fff1c7; color: #7a4a00; font-size: 0.9rem; }
 
 .pos-main { flex: 1; display: grid; align-items: start; }
@@ -254,3 +256,77 @@ body.k-page, body.pos-body {
 .pos-item-stock { font-size: 0.8rem; font-weight: 700; color: var(--muted); }
 .pos-item-stock.is-low { color: #b45309; }
 .pos-item-stock.is-out { color: #b91c1c; }
+
+/* Alasan diskon di atas batas (transaksi tetap langsung tersimpan) */
+.pos-disc-reason { display: grid; gap: 6px; padding: 10px 12px; background: #fff7e6; box-shadow: inset 0 0 0 1px #f3d39a; font-size: 0.9rem; }
+.pos-disc-reason label { font-weight: 700; color: #7a4a00; }
+.pos-disc-reason select, .pos-disc-reason input { min-height: 44px; padding: 8px 10px; border: 1px solid var(--line-strong); background: var(--white); font: inherit; }
+.pos-disc-reason small { color: var(--muted); }
+.pos-done-note { display: flex; gap: 6px; align-items: flex-start; margin: 0; padding: 8px 10px; background: #fff7e6; color: #7a4a00; font-size: 0.875rem; text-align: left; }
+
+/* Shift, ajukan batal, hitung stok kasir */
+.k-steps { display: grid; gap: 6px; margin: 4px 0 14px; padding-left: 1.3em; color: var(--ink); }
+.k-sales li { display: grid; gap: 2px; }
+.k-sale-ask { justify-self: end; padding: 2px 4px; font-size: 0.85rem; font-weight: 700; }
+.k-sale-ask.is-sent { color: var(--muted); }
+.k-count { display: grid; gap: 14px; }
+.k-count-table { width: 100%; border-collapse: collapse; }
+.k-count-table th { padding: 6px 4px; font-size: 0.8rem; text-align: left; color: var(--muted); border-bottom: 1px solid var(--line); }
+.k-count-table th:last-child, .k-count-table td:last-child { text-align: right; }
+.k-count-table td { padding: 10px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.k-count-table tr.is-counted td { background: #f0faf4; }
+.k-count .count-input { width: 92px; min-height: 44px; padding: 0 10px; border: 1px solid var(--line-strong); font: inherit; font-size: 1.1rem; font-weight: 700; text-align: right; }
+.k-count .count-input.is-invalid { border-color: #b91c1c; }
+.count-toast { position: sticky; top: 8px; z-index: 2; margin: 8px 0; padding: 10px 12px; font-weight: 700; background: #dcf2e4; color: #0f5c37; }
+.count-toast.is-bad { background: #fde3df; color: #9b1c0c; }
+
+/* ---------- Printer: cetak langsung (dialog "Transaksi berhasil" & halaman /kasir/printer/) ---------- */
+.pos-print-status { margin: 0; padding: 8px 10px; font-size: 0.9rem; font-weight: 700; text-align: left; background: #f4f1ee; color: var(--ink); }
+.pos-print-status.is-busy { background: #fff7e6; color: #7a4a00; }
+.pos-print-status.is-ok { background: #dcf2e4; color: #0f5c37; }
+.pos-print-status.is-bad { background: #fdecec; color: #8a1414; }
+.pos-print-alt { margin: 0; font-size: 0.875rem; color: var(--muted); }
+.pos-print-alt a { font-weight: 700; }
+
+.pr-env { font-size: 0.9rem; color: var(--muted); }
+.pr-notes { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.pr-notes li { padding: 8px 10px; background: #fff7e6; color: #7a4a00; font-size: 0.9rem; }
+.pr-lead { margin-bottom: 4px; }
+.pr-settings { display: grid; gap: 14px; margin-bottom: 8px; }
+.pr-check { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; background: var(--white); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; }
+.pr-check input { width: 20px; height: 20px; margin-top: 2px; flex: none; accent-color: var(--orange-dark); }
+.pr-msg { margin: 0; padding: 8px 10px; background: #dcf2e4; color: #0f5c37; font-weight: 700; font-size: 0.9rem; }
+.pr-msg.is-error { background: #fdecec; color: #8a1414; }
+.pr-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.pr-wizard { margin-top: 16px; }
+.pr-wizard [data-step] { display: grid; gap: 12px; }
+.pr-wizard [data-step][hidden] { display: none; }
+.pr-h { font-size: 1.25rem; font-weight: 800; color: var(--maroon); }
+.pr-h:focus { outline: none; }
+.pr-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 8px; }
+.pr-choice {
+  display: grid; justify-items: center; gap: 4px; min-height: 96px; padding: 14px 10px; border: 0; cursor: pointer;
+  background: var(--white); color: var(--ink); font: inherit; text-align: center; box-shadow: inset 0 0 0 2px var(--line);
+}
+.pr-choice .icon { width: 26px; height: 26px; color: var(--orange-dark); }
+.pr-choice small { color: var(--muted); }
+.pr-choice:hover { box-shadow: inset 0 0 0 2px var(--orange-light); }
+.pr-choice:focus-visible { outline: 3px solid var(--orange-dark); outline-offset: 2px; }
+.pr-stack { display: grid; gap: 8px; }
+.pr-log-wrap { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.pr-log-title { font-size: 0.95rem; font-weight: 800; margin-bottom: 6px; }
+.pr-log { display: grid; gap: 4px; margin: 0; padding-left: 1.3em; font-size: 0.9rem; }
+.pr-log .is-ok { color: #0f5c37; }
+.pr-log .is-bad { color: #8a1414; }
+.pr-log .is-skip { color: var(--muted); }
+.pr-cancel { justify-self: start; margin-top: 4px; }
+.pr-print { display: none; }
+
+@media print {
+  @page { margin: 0; }
+  body.printer-page { background: #fff; }
+  body.printer-page .k-wrap { padding: 0; }
+  body.printer-page .k-wrap > :not(.pr-print) { display: none !important; }
+  .pr-print { display: block; width: 58mm; padding: 3mm 2mm 8mm; color: #000; font: 12px/1.4 ui-monospace, Consolas, "Courier New", monospace; text-align: center; }
+  .pr-print-title { font-weight: 700; font-size: 1.2em; }
+}

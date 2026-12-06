@@ -1,50 +1,67 @@
 {% extends "toko/base.html" %}
 {% comment %}
-  Akun kasir toko: SATU akun per toko (nama pengguna + PIN dari pemilik),
-  boleh masuk di banyak perangkat sekaligus. Pemilik bisa mengeluarkan semua perangkat.
+  Akun kasir PER KARYAWAN (nama pengguna + PIN dari pemilik) + aturan kasir.
+  Setiap transaksi, diskon, permintaan batal, shift, dan hitung stok tercatat atas nama akunnya.
 {% endcomment %}
 {% block toko %}
+<section class="akun-card glass" aria-labelledby="kasir-title">
+  <div class="card-head">
+    <h2 id="kasir-title">{% icon "user" %} Akun kasir ({{ cashiers|length }})</h2>
+    <div class="head-actions">
+      <a class="btn btn-sm btn-ghost" href="{% url 'toko:shift' store.subdomain %}">{% icon "clock" %}<span>Shift kasir</span></a>
+    </div>
+  </div>
+  <p class="muted">Kasir masuk di <a href="{{ store.kasir_url }}" target="_blank" rel="noopener">{{ store.host }}/kasir</a>. <b>Buat satu akun untuk setiap karyawan</b> dan jangan dipakai bergantian: dengan begitu setiap transaksi, diskon, dan selisih kas jelas siapa yang memegangnya.</p>
+  {% if cashiers %}
+    <ul class="mini-list cashier-list" role="list">
+      {% for c in cashiers %}
+        <li><a href="{% url 'toko:kasir-akun' store.subdomain c.pk %}">
+          <span><b>{{ c.label }}</b><small class="muted">{% if c.devices %}{{ c.devices }} perangkat sedang masuk{% else %}tidak sedang masuk{% endif %} · terakhir masuk {{ c.last_login_at|date:"j M, H:i"|default:"belum pernah" }}{% if c.open_shift %} · shift buka sejak {{ c.open_shift.opened_at|date:"H:i" }}{% endif %}</small></span>
+          {% if not c.is_active %}<span class="status status-off">Nonaktif</span>{% elif c.is_locked %}<span class="status status-wait">Terkunci</span>{% elif c.open_shift %}<span class="status status-ok">Shift buka</span>{% endif %}
+        </a></li>
+      {% endfor %}
+    </ul>
+    {% if devices and store.can_edit %}
+      <form method="post" data-confirm="Keluarkan SEMUA kasir dari SEMUA perangkat? Setiap kasir harus masuk lagi dengan PIN-nya.">
+        {% csrf_token %}<input type="hidden" name="aksi" value="keluar-semua">
+        <div class="akun-actions"><button class="btn btn-sm btn-ghost" type="submit">{% icon "logout" %}<span>Keluarkan semua perangkat</span></button></div>
+      </form>
+    {% endif %}
+  {% else %}
+    <p class="empty">Belum ada akun kasir. Buat di bawah.</p>
+  {% endif %}
+</section>
+
 <div class="toko-cols">
-  <section class="akun-card glass" aria-labelledby="kasir-title">
-    <h2 id="kasir-title">{% icon "user" %} {% if cashier %}Akun kasir{% else %}Buat akun kasir{% endif %}</h2>
-    <p class="muted">Kasir masuk di <a href="{{ store.kasir_url }}" target="_blank" rel="noopener">{{ store.host }}/kasir</a>. Satu akun ini bisa dipakai di banyak HP, tablet, atau laptop sekaligus. Berikan hanya kepada kasir toko ini.</p>
-    <form method="post" class="akun-form" novalidate autocomplete="off">
-      {% csrf_token %}
-      {% if form.non_field_errors %}<div class="alert alert-error" role="alert">{% icon "alert" %}<div>{{ form.non_field_errors }}</div></div>{% endif %}
-      {{ form.username.as_field_group }}
-      {{ form.pin.as_field_group }}
-      {{ form.pin2.as_field_group }}
-      {% if cashier %}{{ form.is_active.as_field_group }}{% endif %}
-      {% if store.can_edit %}
-        <div class="akun-actions"><button class="btn" type="submit">{% icon "check" %}<span>Simpan</span></button></div>
-      {% endif %}
-    </form>
+  <section class="akun-card glass" aria-labelledby="baru-title">
+    <h2 id="baru-title">{% icon "plus" %} Tambah akun kasir</h2>
+    {% if cashiers|length >= max_cashiers %}
+      <p class="empty">Sudah {{ max_cashiers }} akun (batas per toko). Nonaktifkan akun lama yang tidak dipakai lalu ubah datanya untuk karyawan baru.</p>
+    {% elif store.can_edit %}
+      <form method="post" class="akun-form" novalidate autocomplete="off">
+        {% csrf_token %}<input type="hidden" name="aksi" value="baru">
+        {% if form.non_field_errors %}<div class="alert alert-error" role="alert">{% icon "alert" %}<div>{{ form.non_field_errors }}</div></div>{% endif %}
+        {{ form.name.as_field_group }}
+        {{ form.username.as_field_group }}
+        {{ form.pin.as_field_group }}
+        {{ form.pin2.as_field_group }}
+        <div class="akun-actions"><button class="btn" type="submit">{% icon "check" %}<span>Buat akun</span></button></div>
+      </form>
+    {% endif %}
   </section>
 
-  <section class="akun-card glass" aria-labelledby="perangkat-title">
-    <h2 id="perangkat-title">{% icon "smartphone" %} Perangkat yang sedang masuk</h2>
-    {% if cashier %}
-      {% if cashier.is_locked %}<p class="alert" role="status">{% icon "lock" %}<span>Akun terkunci sementara karena PIN salah 5 kali. Terbuka otomatis {{ cashier.locked_until|timeuntil }} lagi, atau ganti PIN sekarang.</span></p>{% endif %}
-      <ul class="kv" role="list">
-        <li><span>Jumlah perangkat</span><b>{{ sessions|length }}</b></li>
-        <li><span>Terakhir masuk</span><b>{{ cashier.last_login_at|date:"j M Y, H:i"|default:"belum pernah" }}</b></li>
-      </ul>
-      {% if sessions %}
-        <ul class="mini-list" role="list">
-          {% for s in sessions %}<li><span>Perangkat {{ forloop.counter }}</span><span class="muted small">masuk {{ s.created_at|date:"j M, H:i" }} · aktif {{ s.last_seen_at|timesince }} lalu</span></li>{% endfor %}
-        </ul>
-        {% if store.can_edit %}
-          <form method="post" data-confirm="Keluarkan kasir dari SEMUA perangkat? Kasir harus masuk lagi dengan PIN.">
-            {% csrf_token %}<input type="hidden" name="aksi" value="keluar-semua">
-            <div class="akun-actions"><button class="btn btn-sm btn-ghost" type="submit">{% icon "logout" %}<span>Keluarkan semua perangkat</span></button></div>
-          </form>
-        {% endif %}
-        <p class="field-help">HP kasir hilang atau PIN bocor? Ganti PIN di samping. Semua perangkat langsung keluar.</p>
-      {% else %}
-        <p class="empty">Belum ada perangkat yang masuk.</p>
-      {% endif %}
-    {% else %}
-      <p class="empty">Buat akun kasir dulu.</p>
+  <section class="akun-card glass" aria-labelledby="aturan-title">
+    <h2 id="aturan-title">{% icon "shield" %} Aturan kasir</h2>
+    <p class="field-help">Tidak ada yang membuat pembeli menunggu Anda: transaksi selalu langsung tersimpan. Diskon besar dan permintaan batal dari kasir Anda putuskan belakangan di <a href="{% url 'toko:persetujuan' store.subdomain %}">Transaksi → Persetujuan</a>.</p>
+    {% if store.can_edit %}
+      <form method="post" class="akun-form" novalidate>
+        {% csrf_token %}<input type="hidden" name="aksi" value="aturan">
+        {{ rules.review_discount_pct.as_field_group }}
+        {{ rules.require_shift.as_field_group }}
+        {{ rules.shift_tolerance.as_field_group }}
+        {{ rules.cashier_count.as_field_group }}
+        <div class="akun-actions"><button class="btn btn-sm" type="submit">{% icon "check" %}<span>Simpan aturan</span></button></div>
+      </form>
     {% endif %}
   </section>
 </div>

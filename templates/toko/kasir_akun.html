@@ -1,0 +1,74 @@
+{% extends "toko/base.html" %}
+{% block toko %}
+<p class="back-link"><a href="{% url 'toko:kasir' store.subdomain %}">‹ Semua akun kasir</a></p>
+<div class="toko-cols">
+  <section class="akun-card glass" aria-labelledby="akun-title">
+    <div class="card-head">
+      <h2 id="akun-title">{% icon "user" %} {{ cashier.label }}</h2>
+      {% if not cashier.is_active %}<span class="status status-off">Nonaktif</span>{% endif %}
+    </div>
+    {% if cashier.is_locked %}<p class="alert" role="status">{% icon "lock" %}<span>Akun terkunci sementara karena PIN salah 5 kali. Terbuka otomatis {{ cashier.locked_until|timeuntil }} lagi, atau ganti PIN sekarang.</span></p>{% endif %}
+    <form method="post" class="akun-form" novalidate autocomplete="off">
+      {% csrf_token %}
+      {% if form.non_field_errors %}<div class="alert alert-error" role="alert">{% icon "alert" %}<div>{{ form.non_field_errors }}</div></div>{% endif %}
+      {{ form.name.as_field_group }}
+      {{ form.username.as_field_group }}
+      {{ form.pin.as_field_group }}
+      {{ form.pin2.as_field_group }}
+      {{ form.is_active.as_field_group }}
+      {% if store.can_edit %}
+        <div class="akun-actions"><button class="btn" type="submit">{% icon "check" %}<span>Simpan</span></button></div>
+      {% endif %}
+    </form>
+    <p class="field-help">Karyawan berhenti? Matikan "Akun kasir aktif". Riwayatnya tetap tersimpan atas namanya.</p>
+    {% if store.can_edit and not has_history %}
+      <form method="post" data-confirm="Hapus akun {{ cashier.username }}? Akun ini belum pernah dipakai bertransaksi.">
+        {% csrf_token %}<input type="hidden" name="aksi" value="hapus">
+        <button class="btn btn-sm btn-ghost" type="submit">{% icon "x" %}<span>Hapus akun (belum pernah dipakai)</span></button>
+      </form>
+    {% endif %}
+  </section>
+
+  <div class="stack">
+    <section class="akun-card glass" aria-labelledby="perangkat-title">
+      <h2 id="perangkat-title">{% icon "smartphone" %} Perangkat yang sedang masuk</h2>
+      <ul class="kv" role="list">
+        <li><span>Jumlah perangkat</span><b>{{ sessions|length }}</b></li>
+        <li><span>Terakhir masuk</span><b>{{ cashier.last_login_at|date:"j M Y, H:i"|default:"belum pernah" }}</b></li>
+      </ul>
+      {% if sessions %}
+        <ul class="mini-list" role="list">
+          {% for s in sessions %}<li><span>Perangkat {{ forloop.counter }}</span><span class="muted small">masuk {{ s.created_at|date:"j M, H:i" }} · aktif {{ s.last_seen_at|timesince }} lalu</span></li>{% endfor %}
+        </ul>
+        {% if store.can_edit %}
+          <form method="post" data-confirm="Keluarkan {{ cashier.username }} dari semua perangkat?">
+            {% csrf_token %}<input type="hidden" name="aksi" value="keluar">
+            <div class="akun-actions"><button class="btn btn-sm btn-ghost" type="submit">{% icon "logout" %}<span>Keluarkan dari semua perangkat</span></button></div>
+          </form>
+        {% endif %}
+        <p class="field-help">HP hilang atau PIN bocor? Ganti PIN: semua perangkat akun ini langsung keluar.</p>
+      {% endif %}
+    </section>
+
+    <section class="akun-card glass" aria-labelledby="statistik-title">
+      <h2 id="statistik-title">{% icon "chart" %} 7 hari terakhir</h2>
+      {% if stats %}
+        <ul class="kv" role="list">
+          <li><span>Transaksi</span><b>{{ stats.count }} · {{ stats.revenue|rupiah }}</b></li>
+          <li><span>Diskon</span><b>{{ stats.discount_count }} · {{ stats.discount|rupiah }}</b></li>
+          <li><span>Diskon/batal ditolak</span><b>{{ stats.approval_rejected }}</b></li>
+          <li><span>Masih menunggu keputusan</span><b>{{ stats.approval_pending }}</b></li>
+          <li><span>Dibatalkan</span><b>{{ stats.void_count }}</b></li>
+          <li><span>Shift ditutup</span><b>{{ stats.shifts }}{% if stats.shifts %} · selisih {{ stats.shift_diff|rupiah_signed }}{% endif %}</b></li>
+        </ul>
+      {% else %}<p class="empty">Belum ada transaksi 7 hari terakhir.</p>{% endif %}
+      {% if shifts %}
+        <h3 class="subhead">Shift terakhir</h3>
+        <ul class="mini-list" role="list">
+          {% for sh in shifts %}<li><a href="{% url 'toko:shift-detail' store.subdomain sh.pk %}"><span><b>{{ sh.opened_at|date:"D j M, H:i" }}</b><small class="muted">{% if sh.is_open %}masih buka{% elif sh.difference is None %}ditutup tanpa hitungan{% else %}selisih {{ sh.difference|rupiah_signed }}{% endif %}</small></span></a></li>{% endfor %}
+        </ul>
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

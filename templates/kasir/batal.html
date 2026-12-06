@@ -1,0 +1,31 @@
+{% extends "kasir/base.html" %}
+{% block title %}Ajukan batal {{ sale.number }} — {{ store.name }}{% endblock %}
+{% block body %}
+<div class="k-wrap">
+  <p class="k-back"><a href="{% url 'kasir:riwayat' %}">{% icon "arrow-right" "icon-sm flip" %}<span>Kembali ke riwayat</span></a></p>
+  <div class="k-card glass k-card-wide">
+    <p class="k-eyebrow">{{ store.name }}</p>
+    <h1 class="k-title">Struk {{ sale.number }}</h1>
+    <ul class="kv" role="list">
+      <li><span>Waktu</span><b>{{ sale.created_at|date:"D j M, H:i" }}</b></li>
+      <li><span>Total</span><b>{{ sale.total|rupiah }} ({{ sale.get_method_display }})</b></li>
+      <li><span>Barang</span><b>{% for item in sale.items.all %}{{ item.qty }}× {{ item.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</b></li>
+    </ul>
+    {% if error %}<p class="alert alert-error" role="alert">{% icon "alert" %}<span>{{ error }}</span></p>{% endif %}
+    {% if sale.is_void %}
+      <p class="alert alert-success" role="status">{% icon "check" %}<span>Transaksi ini sudah dibatalkan{% if sale.void_reason %}: {{ sale.void_reason }}{% endif %}.</span></p>
+    {% elif ask %}
+      <p class="alert" role="status">{% icon "clock" %}<span>Pembatalan sudah diajukan ({{ ask.created_at|date:"H:i" }}): <b>{{ ask.get_status_display }}</b>{% if ask.note %}. Catatan pemilik: {{ ask.note }}{% endif %}.</span></p>
+      <p class="k-note">Sampai disetujui pemilik, transaksi ini tetap dihitung sebagai penjualan.</p>
+    {% else %}
+      <p class="k-muted">Salah input atau pembeli batal? Ajukan pembatalan. Transaksi <b>tetap tercatat</b> sampai pemilik toko menyetujuinya, jadi Anda tidak perlu menunggu: layani pembeli berikutnya.</p>
+      <form method="post" class="k-form" novalidate>
+        {% csrf_token %}
+        {{ form.reason.as_field_group }}
+        <button class="btn btn-block" type="submit">{% icon "send" %}<span>Ajukan pembatalan</span></button>
+      </form>
+    {% endif %}
+    <p class="k-foot"><a href="{% url 'kasir:struk' sale.pk %}">Lihat struk</a></p>
+  </div>
+</div>
+{% endblock %}

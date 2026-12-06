@@ -183,4 +183,4 @@ class StockReportTests(OwnerCase):
     def test_barang_page_nudges_counting(self):
         self.product("Roti", 10000, track_stock=True, stock=20)
         r = self.client.get(self.url("barang"))
-        self.assertContains(r, "Hitung 10 barang acak")
+        self.assertContains(r, "Hitung stok hari ini")

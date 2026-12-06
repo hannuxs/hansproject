@@ -1,0 +1,75 @@
+{% extends "toko/base.html" %}
+{% block toko %}
+<p class="back-link"><a href="{% url 'toko:shift' store.subdomain %}">‹ Semua shift</a></p>
+<section class="akun-card glass akun-narrow" aria-labelledby="sh-title">
+  <div class="card-head">
+    <div>
+      <p class="eyebrow">Shift kasir</p>
+      <h2 id="sh-title">{{ shift.cashier_name }} · {{ shift.opened_at|date:"D j M Y" }}</h2>
+    </div>
+    {% if shift.is_open %}<span class="status status-{% if shift.overdue %}off{% else %}ok{% endif %}">{% if shift.overdue %}Lewat 24 jam{% else %}Masih buka{% endif %}</span>
+    {% elif shift.checked_at %}<span class="status status-ok">Diperiksa</span>{% endif %}
+  </div>
+
+  {% if not shift.is_open and shift.difference is not None %}
+    {% if is_off %}
+      <p class="alert alert-error" role="alert">{% icon "alert" %}<span><b>Selisih {{ shift.difference|rupiah_signed }}</b>, di atas batas wajar {{ store.shift_tolerance|rupiah }}. Tanyakan dulu ke kasir: kembalian salah, uang dipakai belanja toko, atau pembatalan yang belum Anda setujui.</span></p>
+    {% elif shift.difference %}
+      <p class="alert" role="status">{% icon "info" %}<span>Selisih {{ shift.difference|rupiah_signed }} (masih dalam batas wajar {{ store.shift_tolerance|rupiah }}).</span></p>
+    {% else %}
+      <p class="alert alert-success" role="status">{% icon "check" %}<span>Uang laci cocok dengan catatan.</span></p>
+    {% endif %}
+  {% elif not shift.is_open %}
+    <p class="alert" role="status">{% icon "info" %}<span>Shift ditutup {% if shift.closed_by == "pemilik" %}oleh pemilik{% else %}{{ shift.closed_by }}{% endif %} tanpa hitungan uang dari kasir.</span></p>
+  {% endif %}
+
+  <ul class="kv" role="list">
+    <li><span>Dibuka</span><b>{{ shift.opened_at|date:"j M Y, H:i" }}{% if shift.opened_by == "otomatis" %} (otomatis){% endif %}</b></li>
+    <li><span>Ditutup</span><b>{% if shift.closed_at %}{{ shift.closed_at|date:"j M Y, H:i" }}{% else %}belum{% endif %}</b></li>
+    <li><span>Modal awal</span><b>{{ shift.opening_cash|rupiah }}</b></li>
+    {% if shift.is_open %}
+      <li><span>Penjualan tunai sejauh ini</span><b>{{ live.cash|rupiah }}</b></li>
+      <li><span>Nontunai (QRIS/transfer)</span><b>{{ live.noncash|rupiah }}</b></li>
+      <li><span>Uang laci seharusnya sekarang</span><b>{{ live.expected|rupiah }}</b></li>
+    {% else %}
+      <li><span>Transaksi</span><b>{{ shift.sales_count }}</b></li>
+      <li><span>Penjualan tunai</span><b>{{ shift.cash_total|rupiah }}</b></li>
+      <li><span>Nontunai (QRIS/transfer)</span><b>{{ shift.noncash_total|rupiah }}</b></li>
+      <li><span>Uang laci seharusnya</span><b>{{ shift.expected_cash|rupiah }}</b></li>
+      <li><span>Dihitung kasir</span><b>{% if shift.counted_cash is not None %}{{ shift.counted_cash|rupiah }}{% else %}–{% endif %}</b></li>
+    {% endif %}
+    {% if shift.note %}<li><span>Catatan kasir</span><b>{{ shift.note }}</b></li>{% endif %}
+    {% if shift.owner_note %}<li><span>Catatan Anda</span><b>{{ shift.owner_note }}</b></li>{% endif %}
+  </ul>
+  <p class="field-help">Nontunai tidak masuk laci: cocokkan dengan mutasi QRIS/rekening Anda. Transaksi tunai yang dibatalkan sebelum shift ditutup tidak dihitung.</p>
+
+  {% if voids %}
+    <h3 class="subhead">Permintaan batal di shift ini</h3>
+    <ul class="mini-list" role="list">
+      {% for a in voids %}<li><a href="{% url 'toko:transaksi-detail' store.subdomain a.sale_id %}"><span><b>Struk {{ a.sale.number }} · {{ a.amount|rupiah }}</b><small class="muted">{{ a.reason }}</small></span><span class="status status-{% if a.status == 'setuju' %}ok{% elif a.status == 'tolak' %}off{% else %}wait{% endif %}">{{ a.get_status_display }}</span></a></li>{% endfor %}
+    </ul>
+    <p class="field-help">Permintaan batal yang belum disetujui tetap dihitung sebagai uang masuk, jadi bisa menjelaskan uang laci yang kurang.</p>
+  {% endif %}
+
+  {% if store.can_edit %}
+    {% if shift.is_open %}
+      <form method="post" data-confirm="Tutup shift {{ shift.cashier_name }} sekarang tanpa hitungan uang dari kasir?">
+        {% csrf_token %}<input type="hidden" name="aksi" value="tutup">
+        <div class="akun-actions"><button class="btn btn-sm btn-ghost" type="submit">{% icon "x" %}<span>Tutup shift ini (pemilik)</span></button></div>
+      </form>
+      <p class="field-help">Pakai bila kasir lupa menutup shift. Lebih baik minta kasir menutupnya sendiri sambil menghitung uang laci.</p>
+    {% elif not shift.checked_at %}
+      <form method="post" class="akun-form" novalidate>
+        {% csrf_token %}<input type="hidden" name="aksi" value="periksa">
+        {{ form.owner_note.as_field_group }}
+        <div class="akun-actions"><button class="btn btn-sm" type="submit">{% icon "check" %}<span>Tandai sudah diperiksa</span></button></div>
+      </form>
+    {% endif %}
+  {% endif %}
+</section>
+
+<section class="akun-card glass akun-narrow" aria-labelledby="sh-trx-title">
+  <h2 id="sh-trx-title">{% icon "receipt" %} Transaksi di shift ini ({{ sales|length }})</h2>
+  {% if sales %}{% include "toko/_sale_list.html" %}{% else %}<p class="empty">Belum ada transaksi.</p>{% endif %}
+</section>
+{% endblock %}

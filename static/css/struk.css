@@ -36,3 +36,14 @@ body.paper-80 { --paper: 80mm; --pad: 3mm; font-size: 13px; }
   .struk-tools { display: none; }
   .struk { margin: 0; box-shadow: none; padding-top: 2mm; padding-bottom: 6mm; }
 }
+
+/* Cetak langsung ke printer (kasir): pesan status & tautan atur printer */
+.struk-status {
+  margin: 8px auto 0; width: min(420px, calc(100% - 24px)); padding: 8px 12px; background: #fff;
+  box-shadow: inset 0 0 0 1px #d6cfc8; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; text-align: center;
+}
+.struk-status.is-error { background: #fdecec; color: #8a1414; box-shadow: inset 0 0 0 1px #f3b4b4; }
+.struk-status[hidden] { display: none; }
+.struk-setup a { color: #6e120b; font-weight: 700; }
+@media print { .struk-status { display: none !important; } }
+.struk-btn[hidden] { display: none; }

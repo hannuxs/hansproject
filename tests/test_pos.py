@@ -17,7 +17,7 @@ from django.utils import timezone
 from apps.content.models import Package
 from apps.members.models import Order
 from apps.pos import cashier_auth, services, subdomains
-from apps.pos.models import Cashier, CashierSession, Category, Product, Sale, Store, Subscription, add_months
+from apps.pos.models import MAX_CASHIERS, Cashier, CashierSession, Category, Product, Sale, Store, Subscription, add_months
 
 from .helpers import SeededTestCase, login_fully, make_admin
 from .test_members import login_member, make_member
@@ -373,23 +373,50 @@ class OwnerDashboardTests(SeededTestCase):
         r = self.client.post(self.url("barang-baru"), {"name": "B", "price": "1", "code": "899123"})
         self.assertContains(r, "sudah dipakai", status_code=400)
 
-    def test_one_cashier_account_per_store(self):
-        base = {"username": "Kasir.Utama"}
-        r = self.client.post(self.url("kasir"), {**base, "pin": "111111", "pin2": "111111"})
+    def test_cashier_account_per_employee(self):
+        base = {"aksi": "baru", "baru-name": "Siti", "baru-username": "Kasir.Utama"}
+        r = self.client.post(self.url("kasir"), {**base, "baru-pin": "111111", "baru-pin2": "111111"})
         self.assertContains(r, "mudah ditebak", status_code=400)
-        r = self.client.post(self.url("kasir"), {**base, "pin": PIN, "pin2": "000001"})
+        r = self.client.post(self.url("kasir"), {**base, "baru-pin": PIN, "baru-pin2": "000001"})
         self.assertContains(r, "tidak sama", status_code=400)
-        r = self.client.post(self.url("kasir"), {**base, "pin": PIN, "pin2": PIN})
+        r = self.client.post(self.url("kasir"), {**base, "baru-pin": PIN, "baru-pin2": PIN})
         self.assertEqual(r.status_code, 302)
         cashier = Cashier.objects.get(store=self.store)
-        self.assertEqual(cashier.username, "kasir.utama")
+        self.assertEqual((cashier.username, cashier.name, cashier.label), ("kasir.utama", "Siti", "Siti (kasir.utama)"))
         self.assertTrue(cashier.is_active)  # akun baru langsung aktif
         self.assertNotIn(PIN, cashier.pin_hash)
-        # Edit tanpa PIN: PIN lama tetap, tetap SATU akun.
-        r = self.client.post(self.url("kasir"), {"username": "kasir.baru", "is_active": "on"})
+        # Nama pengguna sama di toko yang sama ditolak; akun kedua untuk karyawan lain boleh.
+        r = self.client.post(self.url("kasir"), {**base, "baru-pin": "735194", "baru-pin2": "735194"})
+        self.assertContains(r, "sudah dipakai", status_code=400)
+        r = self.client.post(self.url("kasir"), {**base, "baru-username": "budi", "baru-pin": "735194", "baru-pin2": "735194"})
         self.assertEqual(r.status_code, 302)
-        self.assertEqual(Cashier.objects.filter(store=self.store).count(), 1)
+        self.assertEqual(Cashier.objects.filter(store=self.store).count(), 2)
+        self.assertTrue(cashier_auth.authenticate(self.store, "budi", "735194").cashier)
+        page = self.client.get(self.url("kasir"))
+        self.assertContains(page, "Siti (kasir.utama)")
+        self.assertContains(page, "budi")
+        # Ubah tanpa PIN: PIN lama tetap.
+        r = self.client.post(self.url("kasir-akun", cashier.pk), {"name": "Siti", "username": "kasir.baru", "is_active": "on"})
+        self.assertEqual(r.status_code, 302)
         self.assertTrue(cashier_auth.authenticate(self.store, "kasir.baru", PIN).cashier)
+        # Akun belum pernah dipakai boleh dihapus; yang sudah bertransaksi hanya bisa dinonaktifkan.
+        budi = Cashier.objects.get(username="budi")
+        Sale.objects.create(store=self.store, cashier=budi, cashier_name="budi", number="00001", client_key="k-00000001",
+                            subtotal=1, total=1, paid=1)
+        self.client.post(self.url("kasir-akun", budi.pk), {"aksi": "hapus"})
+        self.assertTrue(Cashier.objects.filter(pk=budi.pk).exists())
+        self.client.post(self.url("kasir-akun", cashier.pk), {"aksi": "hapus"})
+        self.assertFalse(Cashier.objects.filter(pk=cashier.pk).exists())
+        # Akun toko lain tidak bisa dibuka.
+        other = make_cashier(make_store(make_member(sub="s9", email="z@gmail.com"), "tokolain"), "kasir9")
+        self.assertEqual(self.client.get(self.url("kasir-akun", other.pk)).status_code, 404)
+
+    def test_cashier_limit(self):
+        for i in range(MAX_CASHIERS):
+            make_cashier(self.store, f"kasir{i:02d}")
+        r = self.client.post(self.url("kasir"), {"aksi": "baru", "baru-username": "lagi", "baru-pin": PIN, "baru-pin2": PIN})
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(Cashier.objects.filter(store=self.store).count(), MAX_CASHIERS)
 
     def test_logout_all_devices(self):
         make_cashier(self.store)
@@ -413,7 +440,7 @@ class OwnerDashboardTests(SeededTestCase):
         self.assertEqual(r["Location"], "/akun/toko/cabangpasar/?ok=toko-baru")
         new = Store.objects.get(subdomain="cabangpasar")
         self.assertEqual((new.subscription_id, new.owner, new.name), (self.store.subscription_id, self.member, "Cabang Pasar"))
-        self.assertEqual(new.cashier.username, "kasir2")
+        self.assertEqual([c.username for c in new.cashiers.all()], ["kasir2"])
         # Barang, kategori, transaksi tidak ikut toko lain.
         self.assertFalse(new.products.exists())
         self.assertNotContains(self.client.get(reverse("toko:barang", args=["cabangpasar"])), "Kopi Toko Utama")
@@ -641,8 +668,8 @@ class CheckoutTests(SeededTestCase):
         self.assertEqual(r.status_code, 201)
 
     def test_receipt_and_history_limited_to_own_store(self):
-        own = Sale.objects.create(store=self.store, cashier_name="kasir1", number="09999", client_key="manual-0001",
-                                  subtotal=1, total=1, paid=1)
+        own = Sale.objects.create(store=self.store, cashier=self.cashier, cashier_name="kasir1", number="09999",
+                                  client_key="manual-0001", subtotal=1, total=1, paid=1)
         self.assertContains(self.kasir.get(f"/kasir/struk/{own.pk}/"), "09999")
         # Toko lain di langganan yang SAMA tetap terpisah.
         sibling = make_store(self.store.owner, "cabangbudi", subscription=self.store.subscription)

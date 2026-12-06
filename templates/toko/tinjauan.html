@@ -1,0 +1,83 @@
+{% extends "toko/base.html" %}
+{% block toko %}
+<section class="akun-card glass" aria-labelledby="tinjau-title">
+  <div class="card-head">
+    <h2 id="tinjau-title">{% icon "shield" %} Tinjauan mingguan</h2>
+    <div class="head-actions">
+      <a class="btn btn-sm btn-ghost" href="?minggu={{ prev_week }}">‹ <span>Minggu sebelumnya</span></a>
+      {% if next_week %}<a class="btn btn-sm btn-ghost" href="?minggu={{ next_week }}"><span>Minggu berikutnya</span> ›</a>{% endif %}
+    </div>
+  </div>
+  <p class="review-week"><b>{{ review.start|date:"l, j M" }} – {{ review.end|date:"l, j M Y" }}</b>{% if review.running %} · <span class="muted">minggu berjalan</span>{% endif %}
+    <span class="muted">· {{ review.sales_count }} transaksi · {{ review.revenue|rupiah }}</span></p>
+
+  {% if review.done %}
+    <p class="alert alert-success" role="status">{% icon "check" %}<span>Sudah ditinjau {{ review.done.reviewed_at|date:"l, j M Y H:i" }}{% if review.done.note %}. Catatan: {{ review.done.note }}{% endif %}</span></p>
+  {% elif review.running %}
+    <p class="alert" role="note">{% icon "clock" %}<span>Minggu ini masih berjalan. Angka di bawah sementara; tandai "sudah ditinjau" mulai Senin depan.</span></p>
+  {% elif review.findings %}
+    <p class="alert" role="status">{% icon "alert" %}<span><b>{{ review.findings }} hal perlu dicek.</b> Buka setiap hal bertanda, cari penyebabnya, lalu tandai minggu ini sudah ditinjau.</span></p>
+  {% else %}
+    <p class="alert alert-success" role="status">{% icon "check" %}<span>Tidak ada yang perlu dicek minggu ini. Tetap tandai sudah ditinjau.</span></p>
+  {% endif %}
+  <p class="field-help">Cukup 15 menit per minggu. Tanda di sini <b>bukan tuduhan</b>: banyak selisih karena salah proses (lupa mencatat, salah pilih barang). Tanyakan dulu, perbaiki caranya; bila polanya berulang pada orang atau jam yang sama, baru selidiki lebih jauh.</p>
+
+  <div class="review-alarms">
+    {% for a in review.alarms %}
+      <details class="review-alarm{% if not a.ok %} is-alert{% endif %}"{% if not a.ok %} open{% endif %}>
+        <summary>
+          <span class="status status-{% if a.ok %}ok{% else %}wait{% endif %}">{% if a.ok %}Aman{% else %}{{ a.count }}{% endif %}</span>
+          <span class="review-alarm-title"><b>{{ a.title }}</b>{% if a.summary %}<span class="muted small">{{ a.summary }}</span>{% endif %}</span>
+        </summary>
+        <p class="field-help">{{ a.why }}</p>
+        {% if a.items %}
+          <ul class="mini-list review-items" role="list">
+            {% for it in a.items %}
+              <li>{% if it.href %}<a href="{{ it.href }}">{% else %}<div>{% endif %}
+                <span><b>{{ it.text }}</b>{% if it.sub %}<small class="muted">{{ it.sub }}</small>{% endif %}</span>
+                {% if it.flag %}<span class="status status-off">{{ it.flag }}</span>{% endif %}
+              {% if it.href %}</a>{% else %}</div>{% endif %}</li>
+            {% endfor %}
+          </ul>
+          {% if a.more %}<p class="muted small">… dan {{ a.more }} lainnya.</p>{% endif %}
+        {% endif %}
+      </details>
+    {% endfor %}
+  </div>
+
+  {% if store.can_edit and not review.running and not review.done %}
+    <form method="post" class="akun-form review-form" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="aksi" value="tinjau">
+      {{ form.note.as_field_group }}
+      <div class="akun-actions"><button class="btn" type="submit">{% icon "check" %}<span>Tandai sudah ditinjau</span></button></div>
+    </form>
+  {% endif %}
+</section>
+
+<div class="toko-cols">
+  <section class="akun-card glass" aria-labelledby="batas-title">
+    <h2 id="batas-title">{% icon "settings" %} Atur alarm &amp; hitung harian</h2>
+    <p class="field-help">Saran riset: kumpulkan data 2–4 minggu dulu tanpa menghukum siapa pun, baru tetapkan batasnya.</p>
+    {% if store.can_edit %}
+      <form method="post" class="akun-form" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="aksi" value="batas">
+        {{ settings_form.daily_count_size.as_field_group }}
+        <p class="field-help">Batas diskon yang perlu persetujuan ({{ store.review_discount_pct }}%) dan selisih kas wajar ({{ store.shift_tolerance|rupiah }}) diatur di <a href="{% url 'toko:kasir' store.subdomain %}">Kasir → Aturan kasir</a>.</p>
+        <div class="akun-actions"><button class="btn btn-sm" type="submit">{% icon "check" %}<span>Simpan</span></button></div>
+      </form>
+    {% endif %}
+  </section>
+  <section class="akun-card glass" aria-labelledby="riwayat-tinjau-title">
+    <h2 id="riwayat-tinjau-title">{% icon "clock" %} Riwayat tinjauan</h2>
+    {% if history %}
+      <ul class="mini-list" role="list">
+        {% for h in history %}
+          <li><a href="?minggu={{ h.week_start|date:'Y-m-d' }}"><span><b>Minggu {{ h.week_start|date:"j M Y" }}</b><small class="muted">{% if h.findings %}{{ h.findings }} hal dicek{% else %}aman{% endif %}{% if h.note %} · {{ h.note|truncatechars:60 }}{% endif %}</small></span></a></li>
+        {% endfor %}
+      </ul>
+    {% else %}<p class="empty">Belum pernah ditandai.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

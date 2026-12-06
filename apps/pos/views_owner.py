@@ -1,7 +1,7 @@
 """Dashboard pemilik toko di hansproject.app/akun/toko/<alamat>/.
 
-Susunan: satu langganan (paket) berisi beberapa toko. SATU toko = SATU subdomain =
-SATU akun kasir, dengan barang, transaksi, dan laporan sendiri. Semua pengelolaan
+Susunan: satu langganan (paket) berisi beberapa toko. SATU toko = SATU subdomain,
+dengan akun kasir per karyawan, barang, transaksi, dan laporan sendiri. Semua pengelolaan
 ada di sini; subdomain toko hanya untuk kasir.
 
 Setiap view mengambil toko lewat ``owner_view`` (milik pelanggan yang login),
@@ -13,6 +13,7 @@ from __future__ import annotations
 import csv
 import re
 import logging
+from datetime import timedelta
 from functools import wraps
 from urllib.parse import urlencode
 
@@ -33,15 +34,20 @@ from apps.members.models import Order
 from apps.members import charts
 from apps.members.navigation import akun_tabs
 
-from . import barcodes, importer, pages, palette, services, stamps
+from . import barcodes, importer, pages, palette, review as reviews, services, stamps
 from .forms import (
     AddStoreOrderForm,
     CashierForm,
+    CashierRulesForm,
     CategoryForm,
+    DecisionForm,
     HighlightForm,
     NewStoreForm,
     ProductForm,
     RenewForm,
+    ReviewForm,
+    ReviewSettingsForm,
+    ShiftCheckForm,
     StampAdjustForm,
     StampProgramForm,
     StockForm,
@@ -50,7 +56,19 @@ from .forms import (
     StoreSettingsForm,
     VoidForm,
 )
-from .models import CashierSession, StampEvent, StampProgram, StockCount, StockMove, Store, StorePage, Subscription
+from .models import (
+    MAX_CASHIERS,
+    Approval,
+    CashierSession,
+    Shift,
+    StampEvent,
+    StampProgram,
+    StockCount,
+    StockMove,
+    Store,
+    StorePage,
+    Subscription,
+)
 
 log = logging.getLogger("hans")
 
@@ -60,11 +78,22 @@ NOTICES = {
     "barang-arsip": "Barang diarsipkan karena sudah punya riwayat penjualan/stok: tidak tampil di kasir, riwayatnya tetap utuh. "
                     "Lihat di Tampilkan → Diarsipkan.",
     "barang-pulih": "Barang dipulihkan dan dijual lagi.",
+    "tinjauan": "Minggu ini ditandai sudah ditinjau.",
+    "batas": "Pengaturan alarm & hitung harian tersimpan.",
     "stok": "Stok tersimpan.",
     "kategori": "Kategori tersimpan.",
     "kategori-hapus": "Kategori dihapus. Barang di dalamnya sekarang tanpa kategori.",
     "kasir": "Akun kasir tersimpan.",
+    "kasir-baru": "Akun kasir dibuat. Berikan nama pengguna & PIN-nya hanya kepada karyawan itu.",
+    "kasir-hapus": "Akun kasir dihapus.",
+    "aturan": "Aturan kasir tersimpan.",
     "keluar-semua": "Semua perangkat kasir sudah dikeluarkan. Kasir perlu masuk lagi.",
+    "keluar-akun": "Akun ini sudah dikeluarkan dari semua perangkat.",
+    "setuju": "Disetujui.",
+    "tolak": "Ditolak. Tetap tercatat atas nama kasirnya dan masuk tinjauan mingguan.",
+    "setuju-semua": "Semua diskon yang menunggu sudah disetujui.",
+    "shift-periksa": "Shift ditandai sudah diperiksa.",
+    "shift-tutup": "Shift ditutup oleh pemilik (tanpa hitungan uang dari kasir).",
     "toko-baru": "Toko baru siap. Isi barang dan bagikan alamat kasirnya ke kasir toko ini.",
     "aktif": "Toko diaktifkan kembali.",
     "nonaktif": "Toko dinonaktifkan. Kasirnya tidak bisa masuk sampai toko diaktifkan lagi.",
@@ -200,20 +229,36 @@ def daftar(request):
 @owner_view("ringkasan")
 def ringkasan(request, store: Store):
     today = timezone.localdate()
-    cashier = store.cashier_or_none
     return _render(
         request,
         "toko/ringkasan.html",
         {
             "today": services.build_report(store, today, today),
             "month": services.build_report(store, today.replace(day=1), today),
-            "cashier": cashier,
-            "devices": CashierSession.objects.filter(cashier=cashier, expires_at__gt=timezone.now()).count() if cashier else 0,
+            "cashier_count": store.cashiers.filter(is_active=True).count(),
+            "devices": CashierSession.objects.filter(cashier__store=store, expires_at__gt=timezone.now()).count(),
             "product_count": store.products.filter(is_active=True).count(),
             "recent_sales": list(store.sales.all()[:5]),
+            **_owner_tasks(store),
             "page_title": store.name,
         },
     )
+
+
+def _owner_tasks(store: Store) -> dict:
+    """Ritual pemilik di Ringkasan: hitung stok hari ini + tinjauan minggu lalu."""
+    tracked = services.countable_products(store).filter(track_stock=True).exists()
+    plan = services.daily_plan(store, create=False) if tracked else None
+    week = reviews.last_week_start()
+    existed = timezone.localtime(store.created_at).date() <= week + timedelta(days=6)
+    last = reviews.build_review(store, week) if existed else None
+    return {
+        "daily_enabled": bool(tracked and store.daily_count_size),
+        "daily_done": plan.counts.first() if plan else None,
+        "last_review": last,
+        "pending_count": services.pending_approvals(store).count(),
+        "open_shifts": list(store.shifts.filter(closed_at__isnull=True).order_by("opened_at")[:5]),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -421,36 +466,53 @@ COUNT_SIZES = (5, 10, 20)
 def barang_hitung(request, store: Store):
     """Hitung stok buta: daftar barang TANPA angka sistem; isi jumlah fisik, lalu lihat selisihnya.
 
-    Barang dipilih acak oleh aplikasi (?acak=10), per kategori (?kategori=3), atau dicentang di daftar barang (?id=..).
+    Barang: daftar harian (?harian=1, diacak sekali per hari lalu dikunci), acak sekarang (?acak=10),
+    per kategori (?kategori=3), atau dicentang di daftar barang (?id=..).
     """
-    source = StockCount.SOURCE_RANDOM if request.GET.get("sumber") == "acak" else StockCount.SOURCE_PICK
-    if request.method != "POST":
-        size = request.GET.get("acak", "")
-        if size.isdigit() and int(size) in COUNT_SIZES:
-            ids = services.pick_for_count(store, int(size))
-            if not ids:
-                return redirect(_url("toko:barang-hitung", store, kosong=1))
-            return redirect(_url("toko:barang-hitung", store) + "?" + urlencode([("sumber", "acak"), *[("id", i) for i in ids]]))
-        cat = request.GET.get("kategori", "")
-        if cat.isdigit():
-            ids = list(services.countable_products(store).filter(category_id=int(cat))
-                       .values_list("pk", flat=True)[:services.MAX_COUNT_ITEMS])
-            if ids:
-                return redirect(_url("toko:barang-hitung", store) + "?" + urlencode([("id", i) for i in ids]))
-    ids = [int(v) for v in request.GET.getlist("id") if v.isdigit()][:services.MAX_COUNT_ITEMS]
+    plan = None
+    if request.GET.get("harian"):
+        plan = services.daily_plan(store)
+        if plan is None:
+            return redirect(_url("toko:barang-hitung", store, kosong=1))
+        finished = plan.counts.first()
+        if finished:
+            return redirect(_url("toko:barang-hitung-hasil", store, finished.pk))
+        source, ids = StockCount.SOURCE_DAILY, plan.ids
+    else:
+        source = StockCount.SOURCE_RANDOM if request.GET.get("sumber") == "acak" else StockCount.SOURCE_PICK
+        if request.method != "POST":
+            size = request.GET.get("acak", "")
+            if size.isdigit() and int(size) in COUNT_SIZES:
+                picked = services.pick_for_count(store, int(size))
+                if not picked:
+                    return redirect(_url("toko:barang-hitung", store, kosong=1))
+                return redirect(_url("toko:barang-hitung", store) + "?" + urlencode([("sumber", "acak"), *[("id", i) for i in picked]]))
+            cat = request.GET.get("kategori", "")
+            if cat.isdigit():
+                picked = list(services.countable_products(store).filter(category_id=int(cat))
+                              .values_list("pk", flat=True)[:services.MAX_COUNT_ITEMS])
+                if picked:
+                    return redirect(_url("toko:barang-hitung", store) + "?" + urlencode([("id", i) for i in picked]))
+        ids = [int(v) for v in request.GET.getlist("id") if v.isdigit()]
+    ids = ids[:services.MAX_COUNT_ITEMS]
     products = list(services.countable_products(store).filter(pk__in=ids).select_related("category")
                     .order_by("category__order", "category__name", "name")) if ids else []
     errors, problem = {}, ""
-    if request.method == "POST" and products:
-        counts, errors = parse_counts(request.POST, products)
-        if not errors and not counts:
-            problem = "Belum ada jumlah yang diisi. Kosongkan hanya barang yang memang tidak dihitung."
-        if not errors and counts:
-            sc = services.record_count(store, counts, source=source, by="pemilik")
-            log.info("Toko #%s: hitung stok #%s (%s barang, %s selisih).", store.pk, sc.pk, sc.items, sc.mismatched)
-            return redirect(_url("toko:barang-hitung-hasil", store, sc.pk))
+    if request.method == "POST":
+        if not products:
+            problem = "Daftar barang kosong. Pilih barang lagi."
+        else:
+            counts, errors = parse_counts(request.POST, products)
+            if not errors and not counts:
+                problem = "Belum ada jumlah yang diisi. Kosongkan hanya barang yang memang tidak dihitung."
+            if not errors and counts:
+                sc = services.record_count(store, counts, source=source, by="pemilik", plan=plan)
+                log.info("Toko #%s: hitung stok #%s (%s barang, %s selisih).", store.pk, sc.pk, sc.items, sc.mismatched)
+                return redirect(_url("toko:barang-hitung-hasil", store, sc.pk))
+    today_plan = services.daily_plan(store, create=False)
     context = {
         "products": [{"p": p, "value": request.POST.get(f"n{p.pk}", ""), "error": errors.get(p.pk)} for p in products],
+        "is_daily": plan is not None,
         "has_errors": bool(errors),
         "problem": problem,
         "sizes": COUNT_SIZES,
@@ -458,11 +520,10 @@ def barang_hitung(request, store: Store):
         "categories": store.categories.all(),
         "history": store.stock_counts.all()[:10],
         "tracked": services.countable_products(store).filter(track_stock=True).count(),
+        "today_plan": today_plan,
+        "today_done": today_plan.counts.first() if today_plan else None,
         "page_title": "Hitung stok",
     }
-    if request.method == "POST" and not products:
-        problem = "Daftar barang kosong. Pilih barang lagi."
-        context["problem"] = problem
     return allow_camera(_render(request, "toko/barang_hitung.html", context,
                                 status=400 if (errors or problem) else 200))
 
@@ -513,25 +574,167 @@ def kategori_hapus(request, store: Store, pk: int):
 @require_http_methods(["GET", "HEAD", "POST"])
 @owner_view("kasir", edit=True)
 def kasir(request, store: Store):
-    cashier = store.cashier_or_none
+    """Akun kasir per karyawan + aturan kasir (batas diskon, shift, hitung stok oleh kasir)."""
     now = timezone.now()
-    if request.method == "POST" and request.POST.get("aksi") == "keluar-semua":
-        if cashier:
-            cashier.sessions.all().delete()
-            log.info("Toko #%s: semua perangkat kasir dikeluarkan pemilik.", store.pk)
+    aksi = request.POST.get("aksi", "")
+    if request.method == "POST" and aksi == "keluar-semua":
+        CashierSession.objects.filter(cashier__store=store).delete()
+        log.info("Toko #%s: semua perangkat kasir dikeluarkan pemilik.", store.pk)
         return redirect(_url("toko:kasir", store, ok="keluar-semua"))
-    form = CashierForm(request.POST or None, instance=cashier, store=store)
-    if request.method == "POST" and form.is_valid():
-        with transaction.atomic():
-            form.save()
-        log.info("Toko #%s: akun kasir disimpan.", store.pk)
-        return redirect(_url("toko:kasir", store, ok="kasir"))
-    sessions = list(cashier.sessions.filter(expires_at__gt=now).order_by("-last_seen_at")) if cashier else []
+    form = CashierForm(request.POST if aksi == "baru" else None, store=store, prefix="baru")
+    rules = CashierRulesForm(request.POST if aksi == "aturan" else None, instance=store, prefix="aturan")
+    if request.method == "POST":
+        if aksi == "baru" and form.is_valid():
+            with transaction.atomic():
+                cashier = form.save()
+            log.info("Toko #%s: akun kasir #%s dibuat.", store.pk, cashier.pk)
+            return redirect(_url("toko:kasir", store, ok="kasir-baru"))
+        if aksi == "aturan" and rules.is_valid():
+            rules.save()
+            log.info("Toko #%s: aturan kasir disimpan.", store.pk)
+            return redirect(_url("toko:kasir", store, ok="aturan"))
+    cashiers = list(store.cashiers.annotate(
+        devices=Count("sessions", filter=Q(sessions__expires_at__gt=now), distinct=True)))
+    open_shifts = {sh.cashier_id: sh for sh in store.shifts.filter(closed_at__isnull=True)}
+    for c in cashiers:
+        c.open_shift = open_shifts.get(c.pk)
     return _render(
         request,
         "toko/kasir.html",
-        {"form": form, "cashier": cashier, "sessions": sessions, "page_title": f"Akun kasir — {store.name}"},
+        {"form": form, "rules": rules, "cashiers": cashiers, "max_cashiers": MAX_CASHIERS,
+         "devices": sum(c.devices for c in cashiers), "page_title": f"Kasir — {store.name}"},
+        status=400 if (form.errors or rules.errors) else 200,
+    )
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+@owner_view("kasir", edit=True)
+def kasir_akun(request, store: Store, pk: int):
+    cashier = get_object_or_404(store.cashiers, pk=pk)
+    now = timezone.now()
+    aksi = request.POST.get("aksi", "")
+    has_history = cashier.sales.exists() or cashier.shifts.exists() or cashier.approvals.exists()
+    if request.method == "POST" and aksi == "keluar":
+        cashier.sessions.all().delete()
+        log.info("Toko #%s: kasir #%s dikeluarkan dari semua perangkat.", store.pk, cashier.pk)
+        return redirect(_url("toko:kasir-akun", store, cashier.pk, ok="keluar-akun"))
+    if request.method == "POST" and aksi == "hapus":
+        if has_history:  # catatan tidak pernah dihapus: akun yang sudah dipakai cukup dinonaktifkan
+            return redirect(_url("toko:kasir-akun", store, cashier.pk))
+        cashier.delete()
+        log.info("Toko #%s: akun kasir #%s dihapus.", store.pk, pk)
+        return redirect(_url("toko:kasir", store, ok="kasir-hapus"))
+    form = CashierForm(request.POST if request.method == "POST" else None, instance=cashier, store=store)
+    if request.method == "POST" and form.is_valid():
+        with transaction.atomic():
+            form.save()
+        log.info("Toko #%s: akun kasir #%s disimpan.", store.pk, cashier.pk)
+        return redirect(_url("toko:kasir-akun", store, cashier.pk, ok="kasir"))
+    today = timezone.localdate()
+    week_ago = today - timedelta(days=6)
+    return _render(
+        request,
+        "toko/kasir_akun.html",
+        {
+            "form": form,
+            "cashier": cashier,
+            "has_history": has_history,
+            "sessions": list(cashier.sessions.filter(expires_at__gt=now).order_by("-last_seen_at")),
+            "shifts": list(cashier.shifts.all()[:5]),
+            "stats": next((r for r in services.build_cashier_report(store, week_ago, today)
+                           if r["name"] == cashier.username), None),
+            "page_title": f"Kasir {cashier.label}",
+        },
         status=400 if form.errors else 200,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Persetujuan (sesudah kejadian) & shift
+# ---------------------------------------------------------------------------
+@require_http_methods(["GET", "HEAD", "POST"])
+@owner_view("transaksi", edit=True)
+def persetujuan(request, store: Store):
+    """Diskon di atas batas & permintaan batal dari kasir. Antrian kasir tidak pernah menunggu halaman ini."""
+    if request.method == "POST":
+        aksi = request.POST.get("aksi", "")
+        back = request.POST.get("kembali", "")
+        if aksi == "setuju-semua":
+            pending = list(services.pending_approvals(store).filter(kind=Approval.KIND_DISCOUNT)[:500])
+            for approval in pending:
+                services.decide(approval, True)
+            log.info("Toko #%s: %s diskon disetujui sekaligus.", store.pk, len(pending))
+            return redirect(_url("toko:persetujuan", store, ok="setuju-semua"))
+        approval = get_object_or_404(store.approvals.select_related("sale"), pk=request.POST.get("id") or 0)
+        form = DecisionForm(request.POST)
+        if aksi not in ("setuju", "tolak") or not form.is_valid():
+            return HttpResponse("Permintaan tidak valid.", status=400)
+        services.decide(approval, aksi == "setuju", form.cleaned_data["note"])
+        log.info("Toko #%s: persetujuan #%s -> %s.", store.pk, approval.pk, aksi)
+        if back == "transaksi":
+            return redirect(_url("toko:transaksi-detail", store, approval.sale_id, ok=aksi))
+        return redirect(_url("toko:persetujuan", store, ok=aksi))
+    base = store.approvals.select_related("sale")
+    pending = list(base.filter(status=Approval.PENDING).order_by("created_at")[:200])
+    return _render(
+        request,
+        "toko/persetujuan.html",
+        {
+            "pending": pending,
+            "pending_discounts": sum(1 for a in pending if a.kind == Approval.KIND_DISCOUNT),
+            "decided": list(base.exclude(status=Approval.PENDING).order_by("-decided_at")[:30]),
+            "page_title": "Persetujuan",
+        },
+    )
+
+
+@require_safe
+@owner_view("laporan")
+def shift_list(request, store: Store):
+    params = request.GET if ("periode" in request.GET or "dari" in request.GET) else {"periode": "7-hari"}
+    period, start, end = services.parse_range(params)
+    lo, hi = services._bounds(start, end)
+    shifts = store.shifts.filter(Q(closed_at__isnull=True) | Q(opened_at__gte=lo, opened_at__lt=hi))
+    page = Paginator(shifts.order_by("-opened_at"), 50).get_page(request.GET.get("hal"))
+    for sh in page:
+        sh.is_off = sh.off_limit(store.shift_tolerance)
+    return _render(
+        request,
+        "toko/shift.html",
+        {"page": page, **_filter_context(period, start, end), "page_title": "Shift kasir"},
+    )
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+@owner_view("laporan", edit=True)
+def shift_detail(request, store: Store, pk: int):
+    shift = get_object_or_404(store.shifts, pk=pk)
+    form = ShiftCheckForm(request.POST or None)
+    if request.method == "POST":
+        aksi = request.POST.get("aksi", "")
+        if aksi == "tutup" and shift.is_open:
+            services.close_shift(shift, None, by=Shift.BY_OWNER)
+            log.info("Toko #%s: shift #%s ditutup pemilik.", store.pk, shift.pk)
+            return redirect(_url("toko:shift-detail", store, shift.pk, ok="shift-tutup"))
+        if aksi == "periksa" and not shift.is_open and form.is_valid():
+            services.check_shift(shift, form.cleaned_data["owner_note"])
+            return redirect(_url("toko:shift-detail", store, shift.pk, ok="shift-periksa"))
+        return HttpResponse("Permintaan tidak valid.", status=400)
+    live = services.shift_totals(shift)
+    sales = list(shift.sales.order_by("created_at")[:300])
+    voids = list(store.approvals.filter(sale__shift=shift, kind=Approval.KIND_VOID).select_related("sale"))
+    return _render(
+        request,
+        "toko/shift_detail.html",
+        {
+            "shift": shift,
+            "live": live,
+            "sales": sales,
+            "voids": voids,
+            "is_off": shift.off_limit(store.shift_tolerance),
+            "form": form,
+            "page_title": f"Shift {shift.cashier_name}",
+        },
     )
 
 
@@ -550,6 +753,7 @@ def transaksi(request, store: Store):
         {
             "page": page,
             "report": services.build_report(store, start, end),
+            "pending_count": services.pending_approvals(store).count(),
             **_filter_context(period, start, end),
             "page_title": "Transaksi",
         },
@@ -584,7 +788,7 @@ def transaksi_detail(request, store: Store, pk: int):
     return _render(
         request,
         "toko/transaksi_detail.html",
-        {"sale": sale, "form": form, "page_title": f"Transaksi {sale.number}"},
+        {"sale": sale, "form": form, "approvals": list(sale.approvals.all()), "page_title": f"Transaksi {sale.number}"},
         status=400 if form.errors else 200,
     )
 
@@ -616,10 +820,44 @@ def laporan(request, store: Store):
         {
             "report": report,
             "stock_report": stock_report,
+            "cashier_report": services.build_cashier_report(store, start, end),
             "peak": peak,
             **_filter_context(period, start, end),
             "page_title": "Laporan penjualan",
         },
+    )
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+@owner_view("laporan", edit=True)
+def tinjauan(request, store: Store):
+    """Tinjauan mingguan: 5-7 alarm, ditandai "sudah ditinjau" + catatan tindak lanjut."""
+    week = reviews.parse_week(request.GET.get("minggu", ""))
+    review = reviews.build_review(store, week)
+    form = ReviewForm(request.POST if request.POST.get("aksi") == "tinjau" else None)
+    settings_form = ReviewSettingsForm(request.POST if request.POST.get("aksi") == "batas" else None, instance=store)
+    if request.method == "POST":
+        if request.POST.get("aksi") == "batas" and settings_form.is_valid():
+            settings_form.save()
+            return redirect(_url("toko:tinjauan", store, minggu=week.isoformat(), ok="batas"))
+        if request.POST.get("aksi") == "tinjau" and form.is_valid() and not review.running and not review.done:
+            reviews.mark_reviewed(review, form.cleaned_data["note"])
+            log.info("Toko #%s: tinjauan minggu %s (%s hal).", store.pk, week, review.findings)
+            return redirect(_url("toko:tinjauan", store, minggu=week.isoformat(), ok="tinjauan"))
+    current = reviews.week_start_of(timezone.localdate())
+    return _render(
+        request,
+        "toko/tinjauan.html",
+        {
+            "review": review,
+            "form": form,
+            "settings_form": settings_form,
+            "prev_week": (week - timedelta(days=7)).isoformat(),
+            "next_week": (week + timedelta(days=7)).isoformat() if week < current else "",
+            "history": store.weekly_reviews.all()[:8],
+            "page_title": "Tinjauan mingguan",
+        },
+        status=400 if (form.errors or settings_form.errors or request.method == "POST") else 200,
     )
 
 

@@ -15,6 +15,15 @@ def rupiah(value) -> str:
     return f"Rp{thousands(value)}"
 
 
+def rupiah_signed(value) -> str:
+    """5000 -> '+Rp5.000', -5000 -> '−Rp5.000', 0 -> 'Rp0'. Untuk selisih (kas, stok)."""
+    if value is None or value == "":
+        return ""
+    value = int(value)
+    sign = "+" if value > 0 else "−" if value < 0 else ""
+    return f"{sign}Rp{thousands(abs(value))}"
+
+
 def rupiah_short(value) -> str:
     """25000 -> 'Rp25 ribu', 1500000 -> 'Rp1,5 juta'. Untuk judul yang ringkas."""
     if value is None or value == "":

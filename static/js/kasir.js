@@ -3,7 +3,12 @@
    - Harga & total di layar hanya tampilan: server SELALU menghitung ulang dari database.
    - Setiap transaksi punya kode unik (key). Bila internet putus saat menekan Bayar lalu dicoba lagi,
      server mengenali kode yang sama, jadi transaksi tidak tercatat dua kali.
-   - Keranjang disimpan sementara di sessionStorage supaya tidak hilang bila halaman termuat ulang. */
+   - Keranjang disimpan sementara di sessionStorage supaya tidak hilang bila halaman termuat ulang.
+   - Diskon di atas batas toko: kasir memilih alasan (satu ketukan), transaksi LANGSUNG tersimpan,
+     pemilik menyetujui belakangan. Antrian tidak pernah menunggu pemilik.
+   - Angka stok tidak dikirim ke layar kasir (hitung stok buta); hanya tanda "habis" / "sedikit".
+   - Printer (printer.js, diatur di /kasir/printer/): struk dicetak langsung, bisa otomatis setelah bayar.
+     Transaksi SUDAH tersimpan sebelum mencetak; printer bermasalah tidak pernah menahan antrian. */
 (function () {
   "use strict";
 
@@ -56,8 +61,20 @@
     paid: $("[data-paid]"), quick: $("[data-quick]"), change: $("[data-change]"), error: $("[data-error]"), pay: $("[data-pay]"),
     barCount: $("[data-bar-count]"), barTotal: $("[data-bar-total]"), openCart: $("[data-open-cart]"), closeCart: $("[data-close-cart]"),
     done: $("[data-done]"), doneNumber: $("[data-done-number]"), doneTotal: $("[data-done-total]"), donePaid: $("[data-done-paid]"),
-    doneMethod: $("[data-done-method]"), doneChange: $("[data-done-change]"), doneReceipt: $("[data-done-receipt]"), newSale: $("[data-new]")
+    doneMethod: $("[data-done-method]"), doneChange: $("[data-done-change]"), doneReceipt: $("[data-done-receipt]"), newSale: $("[data-new]"),
+    discReason: $("[data-disc-reason]"), discReasonSel: $("[data-disc-reason-select]"), discReasonText: $("[data-disc-reason-text]"),
+    doneApproval: $("[data-done-approval]"), donePrint: $("[data-done-print]"), doneReceiptLabel: $("[data-done-receipt-label]"),
+    doneBrowserRow: $("[data-done-browser-row]"), doneBrowser: $("[data-done-browser]"), doneSetup: $("[data-done-setup]")
   };
+  var printer = window.HPPrinter || null;
+  var DISC_LIMIT = data.disc_limit || 100;
+  if (ui.discReasonSel) {
+    (data.disc_reasons || []).concat(["Lainnya…"]).forEach(function (r, i, all) {
+      var o = el("option", "", r);
+      o.value = i === all.length - 1 ? "lainnya" : r;
+      ui.discReasonSel.appendChild(o);
+    });
+  }
 
   /* ---------- Keadaan ---------- */
   var state = { cart: [], key: newKey(), category: 0, query: "", sending: false };
@@ -97,7 +114,15 @@
     var type = ui.discType.value, value = digits(ui.discValue.value), discount = 0;
     if (type === "rp") discount = Math.min(value, subtotal);
     if (type === "persen") { value = Math.min(value, 100); discount = Math.floor(subtotal * value / 100); }
-    return { subtotal: subtotal, count: count, discount: discount, total: subtotal - discount, type: type, value: value };
+    var needsReason = discount > 0 && discount * 100 >= subtotal * DISC_LIMIT;
+    return { subtotal: subtotal, count: count, discount: discount, total: subtotal - discount, type: type, value: value,
+             needsReason: needsReason };
+  }
+  function discountReason() {
+    if (!ui.discReasonSel) return "";
+    var v = ui.discReasonSel.value;
+    if (v === "lainnya") return ui.discReasonText.value.replace(/\s+/g, " ").trim().slice(0, 120);
+    return v;
   }
   function method() {
     var checked = app.querySelector("input[name=pos-method]:checked");
@@ -139,8 +164,8 @@
     b.setAttribute("data-id", p.id);
     b.appendChild(el("span", "pos-item-name", p.n));
     b.appendChild(el("span", "pos-item-price", rupiah(p.p)));
-    if (p.s !== undefined) {
-      b.appendChild(el("span", "pos-item-stock" + (p.s <= 0 ? " is-out" : p.s <= 3 ? " is-low" : ""), p.s <= 0 ? "Stok habis" : "Stok " + p.s));
+    if (p.x || p.l) {
+      b.appendChild(el("span", "pos-item-stock" + (p.x ? " is-out" : " is-low"), p.x ? "Stok tercatat habis" : "Sisa sedikit"));
     }
     var badge = el("span", "pos-item-qty");
     badge.setAttribute("aria-hidden", "true");
@@ -247,7 +272,7 @@
     var line = lineOf(p.id), qty = (line ? line.qty : 0) + 1;
     setQty(p.id, qty);
     var text = p.n + " +1 (jumlah " + qty + ") · " + rupiah(p.p);
-    if (p.s !== undefined && qty > p.s) text += " · stok tercatat " + p.s + ", cek stok";
+    if (p.x) text += " · stok tercatat habis, beri tahu pemilik";
     return { ok: true, text: text };
   }
   function addByCode(code) {
@@ -332,8 +357,14 @@
     var paid = digits(ui.paid.value);
     var short = cash && paid < t.total;
     ui.change.textContent = cash && paid >= t.total ? rupiah(paid - t.total) : "–";
-    ui.pay.disabled = state.sending || !state.cart.length || short;
-    ui.pay.textContent = !state.cart.length ? "Keranjang kosong" : short ? "Isi uang diterima" : "Selesaikan pembayaran " + rupiah(t.total);
+    if (ui.discReason) {
+      ui.discReason.hidden = !t.needsReason;
+      ui.discReasonText.hidden = !t.needsReason || ui.discReasonSel.value !== "lainnya";
+    }
+    var noReason = t.needsReason && !discountReason();
+    ui.pay.disabled = state.sending || !state.cart.length || short || noReason;
+    ui.pay.textContent = !state.cart.length ? "Keranjang kosong" : noReason ? "Pilih alasan diskon" : short ? "Isi uang diterima"
+      : "Selesaikan pembayaran " + rupiah(t.total);
     renderQuick(t.total);
   }
 
@@ -377,6 +408,13 @@
     renderTotals();
   });
   ui.paid.addEventListener("input", function () { formatMoneyInput(ui.paid); renderTotals(); });
+  if (ui.discReasonSel) {
+    ui.discReasonSel.addEventListener("change", function () {
+      renderTotals();
+      if (ui.discReasonSel.value === "lainnya") ui.discReasonText.focus();
+    });
+    ui.discReasonText.addEventListener("input", function () { renderTotals(); });
+  }
   Array.prototype.forEach.call(app.querySelectorAll("input[name=pos-method]"), function (r) {
     r.addEventListener("change", function () { renderTotals(); if (method() === "tunai") ui.paid.focus(); });
   });
@@ -403,6 +441,7 @@
       items: state.cart.map(function (l) { return { id: l.id, qty: l.qty }; }),
       discount_type: t.discount ? t.type : "",
       discount_value: t.discount ? t.value : 0,
+      discount_reason: t.needsReason ? discountReason() : "",
       method: method(),
       paid: method() === "tunai" ? digits(ui.paid.value) : t.total
     };
@@ -438,23 +477,52 @@
     ui.doneMethod.textContent = sale.method;
     ui.doneChange.textContent = rupiah(sale.change);
     ui.doneReceipt.href = sale.receipt_url + "?cetak=1";
-    // Stok di layar ikut berkurang (angka sebenarnya selalu dari server saat halaman dimuat ulang).
-    var stockChanged = false;
-    if (!sale.duplicate) state.cart.forEach(function (l) {
-      var p = byId[l.id];
-      if (p && p.s !== undefined) { p.s -= l.qty; stockChanged = true; }
-    });
+    if (ui.doneApproval) ui.doneApproval.hidden = !sale.approval;
+    var cfg = printer ? printer.load() : null;
+    var direct = !!(cfg && printer.isDirect(cfg));
+    lastEscpos = direct ? sale.escpos_url : "";
+    ui.doneBrowser.href = sale.receipt_url + "?cetak=1";
+    ui.doneBrowserRow.hidden = true;
+    ui.doneSetup.hidden = !!cfg;
+    ui.doneReceiptLabel.textContent = direct && cfg.auto ? "Cetak ulang struk" : "Cetak struk";
+    printStatus("");
     state.cart = []; state.key = newKey();
     ui.paid.value = ""; ui.discType.value = ""; ui.discValue.value = ""; ui.discValue.hidden = true;
+    if (ui.discReasonSel) { ui.discReasonSel.value = ""; ui.discReasonText.value = ""; }
     var cashRadio = app.querySelector("input[name=pos-method][value=tunai]");
     if (cashRadio) cashRadio.checked = true;
     save();
     openCart(false);
     renderCart();
-    if (stockChanged) renderGrid(); else renderGridBadges();
+    renderGridBadges();
     if (stampForm) stampReset(sale);
     ui.done.showModal();
+    if (direct && cfg.auto) directPrint(true);   // masih dalam ketukan "Bayar"
   }
+
+  /* ---------- Cetak langsung ke printer ---------- */
+  var lastEscpos = "";
+  function printStatus(text, kind) {
+    ui.donePrint.textContent = text;
+    ui.donePrint.className = "pos-print-status" + (kind ? " is-" + kind : "");
+    ui.donePrint.hidden = !text;
+  }
+  function directPrint(gesture) {
+    if (!lastEscpos) return;
+    printStatus("Mencetak struk…", "busy");
+    ui.doneBrowserRow.hidden = true;
+    printer.printReceipt(lastEscpos, { gesture: gesture }).then(function (name) {
+      printStatus(name === "RawBT" ? "Struk dikirim ke aplikasi RawBT." : "Struk terkirim ke printer.", "ok");
+    }, function (err) {
+      printStatus(printer.explain(err, (printer.load() || {}).method), "bad");
+      ui.doneBrowserRow.hidden = false;
+    });
+  }
+  ui.doneReceipt.addEventListener("click", function (ev) {
+    if (!lastEscpos) return;   // tanpa printer langsung: buka struk & dialog cetak browser seperti biasa
+    ev.preventDefault();
+    directPrint(true);
+  });
 
   /* ---------- Kartu stempel (dialog "Transaksi berhasil") ----------
      Kasir mengetik nomor HP pelanggan -> 1 stempel untuk struk ini (server menolak bila struk sudah diberi stempel). */
@@ -516,6 +584,7 @@
   ui.done.addEventListener("close", function () { ui.search.focus(); });
 
   /* ---------- Mulai ---------- */
+  if (printer) printer.warm();   // sambung ulang printer diam-diam (tanpa jendela pilih perangkat)
   restore();
   renderCats();
   renderGrid();

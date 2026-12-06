@@ -1,0 +1,36 @@
+{% extends "toko/base.html" %}
+{% block toko %}
+<section class="akun-card glass" aria-labelledby="shift-title">
+  <div class="card-head">
+    <h2 id="shift-title">{% icon "clock" %} Shift kasir</h2>
+    <div class="head-actions">
+      <a class="btn btn-sm btn-ghost" href="{% url 'toko:kasir' store.subdomain %}">Aturan kasir</a>
+    </div>
+  </div>
+  <p class="field-help">Saat tutup shift, kasir menghitung uang di laci <b>tanpa melihat angka sistem</b>. Selisihnya hanya tampil di sini. Selisih lebih dari {{ store.shift_tolerance|rupiah }} ditandai dan masuk tinjauan mingguan.{% if not store.require_shift %} Shift belum diwajibkan: kasir boleh berjualan tanpa membuka shift (nyalakan di Aturan kasir).{% endif %}</p>
+  {% include "toko/_filters.html" %}
+  <p class="muted small">{{ start|date:"j M Y" }}{% if start != end %} – {{ end|date:"j M Y" }}{% endif %} · shift yang masih buka selalu tampil</p>
+  {% if page.object_list %}
+    <div class="table-wrap scroll-hint-x">
+      <table class="data-table shift-table">
+        <thead><tr><th scope="col">Kasir</th><th scope="col">Dibuka</th><th scope="col">Ditutup</th><th scope="col" class="num">Seharusnya</th><th scope="col" class="num">Dihitung</th><th scope="col" class="num">Selisih</th></tr></thead>
+        <tbody>
+          {% for sh in page.object_list %}
+            <tr>
+              <td><a href="{% url 'toko:shift-detail' store.subdomain sh.pk %}"><b>{{ sh.cashier_name }}</b></a></td>
+              <td>{{ sh.opened_at|date:"D j M, H:i" }}</td>
+              <td>{% if sh.is_open %}<span class="status status-{% if sh.overdue %}off{% else %}ok{% endif %}">{% if sh.overdue %}Lewat 24 jam{% else %}Masih buka{% endif %}</span>{% else %}{{ sh.closed_at|date:"H:i" }}{% if sh.closed_by != "kasir" %} <small class="muted">({{ sh.closed_by }})</small>{% endif %}{% endif %}</td>
+              <td class="num">{% if sh.expected_cash is not None %}{{ sh.expected_cash|rupiah }}{% else %}–{% endif %}</td>
+              <td class="num">{% if sh.counted_cash is not None %}{{ sh.counted_cash|rupiah }}{% else %}–{% endif %}</td>
+              <td class="num">{% if sh.difference is not None %}<span class="{% if sh.is_off %}diff-bad{% elif sh.difference %}diff-mild{% else %}diff-ok{% endif %}">{{ sh.difference|rupiah_signed }}</span>{% if sh.checked_at %} <span class="muted small" title="Sudah diperiksa">✓</span>{% endif %}{% else %}–{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "toko/_pager.html" %}
+  {% else %}
+    <p class="empty">Belum ada shift pada periode ini.</p>
+  {% endif %}
+</section>
+{% endblock %}

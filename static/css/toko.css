@@ -293,3 +293,39 @@
 .stock-moves li a { display: inline; padding: 0; background: none; box-shadow: none; color: inherit; text-decoration: underline; }
 .stock-moves li a:hover { box-shadow: none; }
 .stock-report-note { margin-top: 12px; }
+
+/* Hitung harian & tinjauan mingguan */
+.count-daily { display: grid; gap: 10px; justify-items: start; margin: 14px 0; padding: 14px 16px; background: var(--cream-2); box-shadow: inset 4px 0 0 var(--orange); }
+.count-daily p { display: flex; gap: 8px; align-items: flex-start; margin: 0; }
+.count-daily .icon { flex: 0 0 auto; margin-top: 3px; }
+.owner-tasks a > span:first-child small, .review-items a > span:first-child small, .review-items div > span:first-child small { display: block; }
+.review-week { margin: 4px 0 12px; }
+.review-alarms { display: grid; gap: 10px; margin: 14px 0; }
+.review-alarm { background: var(--white); box-shadow: inset 0 0 0 1px var(--line); }
+.review-alarm.is-alert { box-shadow: inset 0 0 0 1px var(--line), inset 4px 0 0 #d97706; }
+.review-alarm summary { display: flex; gap: 12px; align-items: center; padding: 12px 14px; cursor: pointer; list-style: none; }
+.review-alarm summary::-webkit-details-marker { display: none; }
+.review-alarm summary .status { flex: 0 0 auto; min-width: 52px; text-align: center; }
+.review-alarm-title { display: grid; gap: 2px; min-width: 0; }
+.review-alarm > :not(summary) { margin-inline: 14px; }
+.review-alarm > :last-child { margin-bottom: 14px; }
+.review-items div { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 10px 12px; background: var(--cream-2); }
+.review-form { margin-top: 8px; }
+
+/* Persetujuan (sesudah kejadian), shift kasir, laporan per kasir */
+.approval-list { display: grid; gap: 10px; margin: 12px 0 0; padding: 0; list-style: none; }
+.approval-item { display: grid; gap: 10px; padding: 12px 14px; background: var(--white); box-shadow: inset 0 0 0 1px var(--line); }
+.approval-main { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-start; }
+.approval-main > div { flex: 1 1 220px; min-width: 0; }
+.approval-all { margin-top: 12px; }
+.approval-main .status { flex: none; }
+.approval-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.approval-form input[type=text] { flex: 1 1 200px; min-height: 40px; padding: 6px 10px; border: 1px solid var(--line-strong); font: inherit; }
+.approval-box { display: grid; gap: 8px; margin: 12px 0; padding: 12px 14px; background: #fff7e6; box-shadow: inset 0 0 0 1px #f3d39a; }
+.approval-box p { margin: 0; }
+.diff-bad { font-weight: 800; color: #b91c1c; }
+.diff-mild { font-weight: 700; color: #92400e; }
+.diff-ok { color: #0f5c37; }
+.cashier-list li a { align-items: center; }
+.back-link { margin: 0 0 10px; font-weight: 700; }
+.stack { display: grid; gap: inherit; align-content: start; }

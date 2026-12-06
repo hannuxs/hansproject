@@ -82,7 +82,7 @@ class TwoLevelText(OrderedModel):
 # ---------------------------------------------------------------------------
 
 
-LEGAL_VERSION_DEFAULT = datetime.date(2026, 11, 22)
+LEGAL_VERSION_DEFAULT = datetime.date(2026, 12, 6)
 
 
 class SiteSettings(models.Model):

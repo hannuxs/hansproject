@@ -1,4 +1,5 @@
-"""Teks final Syarat & Ketentuan dan Kebijakan Privasi (versi 22 November 2026: + Sistem Informasi Manajemen).
+"""Teks final Syarat & Ketentuan dan Kebijakan Privasi (versi 22 November 2026: + Sistem Informasi Manajemen;
+versi 6 Desember 2026: akun kasir per karyawan + fitur pengawasan kasir).
 
 Dasar hukum yang diperiksa (semuanya masih berlaku per November 2026):
 - UU 27/2022 Pelindungan Data Pribadi (+ Putusan MK 151/PUU-XXII/2024) dan
@@ -9,7 +10,8 @@ Dasar hukum yang diperiksa (semuanya masih berlaku per November 2026):
 - Google API Services User Data Policy (login Google).
 
 Teks ini disalin ke database saat instalasi (seed) dan oleh migrasi
-content/0005, 0009, dan 0013. Setelah itu pemilik mengubahnya lewat panel (Halaman Legal).
+content/0005, 0009, dan 0013 (perubahan kalimat sesudahnya: 0015, 0016, 0018).
+Setelah itu pemilik mengubahnya lewat panel (Halaman Legal).
 Bila isinya berubah penting, ubah juga "versi Syarat & Ketentuan" di Pengaturan
 Umum supaya semua pelanggan diminta menyetujui ulang.
 """
@@ -36,9 +38,10 @@ Perjanjian ini berlaku sejak Anda mencentang persetujuan saat pertama kali masuk
 ## 3. Layanan kami
 ### Aplikasi Kasir (Paket Tunas & Paket Tumbuh)
 - Aplikasi kasir siap pakai dengan langganan bulanan. Aplikasinya sama untuk semua pelanggan.
-- Isi dan batas setiap paket (jumlah toko, tempat simpan, revisi tampilan, permintaan fitur) mengikuti yang tercantum di website saat Anda memesan. Setiap toko punya alamat kasir (subdomain), barang, laporan, dan satu akun kasir sendiri.
+- Isi dan batas setiap paket (jumlah toko, tempat simpan, revisi tampilan, permintaan fitur) mengikuti yang tercantum di website saat Anda memesan. Setiap toko punya alamat kasir (subdomain), barang, laporan, dan akun kasir sendiri.
 - Setiap toko mendapat **alamat toko** (contoh: warungbudi.hansproject.app) yang Anda pilih saat memesan. Alamat ini adalah bagian dari domain HANS Project. Anda berhak memakainya selama berlangganan. Kami bisa menolak nama yang menyesatkan, melanggar hak orang lain, atau tidak pantas.
-- **Akun kasir** (nama pengguna dan PIN, satu per toko) dibuat oleh pemilik toko dan boleh dipakai masuk di beberapa perangkat sekaligus. Pemilik toko bertanggung jawab atas siapa yang diberi akun kasir, perangkat yang dipakai, dan semua transaksi yang dicatat dengan akun tersebut.
+- **Akun kasir** (nama pengguna dan PIN) dibuat oleh pemilik toko, sebaiknya satu akun untuk setiap karyawan. Satu akun boleh dipakai masuk di beberapa perangkat sekaligus. Pemilik toko bertanggung jawab atas siapa yang diberi akun kasir, perangkat yang dipakai, dan semua transaksi yang dicatat dengan akun tersebut.
+- **Fitur pengawasan** (persetujuan diskon dan pembatalan, shift dan hitung uang laci, hitung stok, tinjauan mingguan) membantu mencatat dan menandai hal yang perlu dicek, tetapi tidak bisa memastikan tidak ada kecurangan atau kehilangan. Tanda atau selisih di aplikasi bukan bukti kesalahan seseorang. Keputusan terhadap karyawan menjadi tanggung jawab pemilik toko.
 - Aplikasi membutuhkan koneksi internet. Perangkat (HP, laptop, printer) dan koneksi internet disediakan sendiri oleh Anda.
 - Cara bayar yang dicatat di kasir (Tunai, QRIS, Transfer) hanya catatan. Kami tidak menerima, menyimpan, atau menyalurkan uang hasil penjualan toko Anda.
 - Struk dicetak lewat fitur cetak bawaan browser.
@@ -186,8 +189,9 @@ PRIVACY_BODY = """Kebijakan Privasi ini menjelaskan data pribadi apa yang kami k
 - **Sesi login**: kode login dan waktu terakhir aktif. Kode login disimpan dalam bentuk acak (hash).
 
 ### Saat Anda memakai Aplikasi Kasir
-- **Data toko**: nama, alamat, dan alamat kasir (subdomain) setiap toko, pengaturan struk, barang, harga, kategori, akun kasir (nama pengguna dan PIN yang disimpan dalam bentuk acak), dan transaksi (barang, jumlah, total, diskon, cara bayar, nama pengguna kasir, dan waktu).
+- **Data toko**: nama, alamat, dan alamat kasir (subdomain) setiap toko, pengaturan struk, barang, harga, kategori, akun kasir (nama karyawan bila diisi, nama pengguna, dan PIN yang disimpan dalam bentuk acak), dan transaksi (barang, jumlah, total, diskon beserta alasannya, cara bayar, nama pengguna kasir, dan waktu).
 - **Login kasir**: kode sesi, waktu terakhir aktif, dan jumlah PIN salah untuk penguncian sementara.
+- **Catatan pengawasan kasir**: shift kasir (waktu buka dan tutup, modal awal, uang laci yang dihitung kasir, selisih, catatan kasir dan pemilik), persetujuan diskon dan permintaan batal (alasan dari kasir, keputusan dan catatan pemilik), serta hitung stok (siapa yang menghitung, jumlah, dan selisihnya). Semuanya tercatat dengan nama pengguna kasir.
 - **Kartu stempel** (bila diaktifkan pemilik toko): nomor HP pembeli yang ikut kartu stempel, jumlah stempel, hadiah yang sudah ditukar, dan riwayatnya (waktu, struk terkait, nama pengguna kasir). Di layar kasir dan halaman pembeli, nomor HP tampil tersamar. Selain itu, aplikasi kasir tidak meminta data pribadi pembeli di toko.
 
 ### Saat Anda memakai SIM (sebagai pengurus instansi)
@@ -278,7 +282,7 @@ Sesuai Undang-Undang Pelindungan Data Pribadi, Anda berhak:
 - Tidak ada biaya untuk permintaan ini.
 
 ## 10. Data toko dan data instansi: peran kami sebagai prosesor
-- Untuk data di dalam toko Anda (termasuk nama pengguna kasir), pemilik toko adalah pengendali data. Untuk data di dalam SIM (termasuk data warga dan pengajuan surat), instansi yang diwakili pengurusnya adalah pengendali data. Kami memprosesnya hanya untuk menjalankan aplikasi sesuai Syarat & Ketentuan bagian 8.
+- Untuk data di dalam toko Anda (termasuk nama karyawan, nama pengguna kasir, dan catatan pengawasan kasir), pemilik toko adalah pengendali data. Untuk data di dalam SIM (termasuk data warga dan pengajuan surat), instansi yang diwakili pengurusnya adalah pengendali data. Kami memprosesnya hanya untuk menjalankan aplikasi sesuai Syarat & Ketentuan bagian 8.
 - Bila ada permintaan tentang data di sebuah toko atau instansi (misalnya dari karyawan toko atau dari warga), kami teruskan kepada pemilik toko atau pengurus instansi dan membantu mereka menanggapinya.
 
 ## 11. Anak

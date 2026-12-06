@@ -30,7 +30,7 @@ class SeedDataTests(SeededTestCase):
         self.assertEqual(Package.objects.get(code="rimba").notes.count(), 3)
         technical = set(tunas.features.values_list("technical", flat=True))
         self.assertIn("Penyimpanan 1 GB", technical)
-        self.assertIn("2 toko, 1 subdomain & 1 akun kasir per toko", technical)
+        self.assertIn("2 toko, 1 subdomain per toko, akun kasir per karyawan", technical)
 
     def test_storage_migration_only_changes_untouched_text(self):
         import importlib
@@ -173,7 +173,7 @@ class HomePageTests(SeededTestCase):
             self.assertEqual(self.client.get(path).status_code, 200, path)
         terms = self.client.get("/syarat-ketentuan/")
         self.assertNotContains(terms, "Draf")
-        self.assertContains(terms, "Berlaku sejak: 22 November 2026")
+        self.assertContains(terms, "Berlaku sejak: 6 Desember 2026")
         self.assertContains(terms, "Sistem Informasi Manajemen")
         self.assertContains(self.client.get("/kebijakan-privasi/"), "data warga")
         privacy = self.client.get("/kebijakan-privasi/")

@@ -2,6 +2,8 @@
 {% comment %}
   Struk belanja, dicetak dengan fitur cetak bawaan browser (HP maupun komputer).
   Dipakai di subdomain (kasir) dan di dashboard pemilik. Lebar kertas: store.receipt_width.
+  Di kasir (escpos_url terisi): bila perangkat ini punya printer langsung (printer.js), tombol mencetak
+  langsung ke printer; dialog cetak browser tetap tersedia.
 {% endcomment %}
 <html lang="id">
 <head>
@@ -10,13 +12,17 @@
   <meta name="robots" content="noindex, nofollow">
   <title>Struk {{ sale.number }} — {{ store.name }}</title>
   <link rel="stylesheet" href="{% static 'css/struk.css' %}">
+  {% if escpos_url %}<script src="{% static 'js/printer.js' %}" defer></script>{% endif %}
   <script src="{% static 'js/struk.js' %}" defer></script>
 </head>
-<body class="paper-{{ store.receipt_width }}">
+<body class="paper-{{ store.receipt_width }}"{% if escpos_url %} data-escpos="{{ escpos_url }}"{% endif %}>
   <div class="struk-tools">
     <a class="struk-btn ghost" href="{{ back_url }}">← Kembali</a>
     <button class="struk-btn" type="button" data-print>Cetak struk</button>
+    <button class="struk-btn ghost" type="button" data-print-browser hidden>Dialog cetak</button>
   </div>
+  <p class="struk-status" data-print-status role="status" aria-live="polite" hidden></p>
+  {% if printer_url %}<p class="struk-status struk-setup" data-print-setup hidden>Printer tidak muncul di dialog cetak? <a href="{{ printer_url }}">Hubungkan printer</a></p>{% endif %}
 
   <main class="struk" aria-label="Struk belanja">
     {% if sale.is_void %}<p class="struk-void">DIBATALKAN</p>{% endif %}

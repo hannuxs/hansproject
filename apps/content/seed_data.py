@@ -27,7 +27,7 @@ PACKAGES = [
             ("Setiap toko punya alamat kasir sendiri di internet, contoh: warungbudi.hansproject.app", "Subdomain *.hansproject.app per toko", "globe", True),
             ("Halaman promosi toko sendiri (lihat bagian Halaman Promosi Toko)", "Landing page toko dengan editor terbatas", "layout", False),
             ("Tempat simpan catatan yang cukup untuk usaha kecil", "Penyimpanan 1 GB", "database", False),
-            ("Untuk 2 toko, masing-masing punya alamat kasir, barang, laporan, dan akun kasir sendiri", "2 toko, 1 subdomain & 1 akun kasir per toko", "store", False),
+            ("Untuk 2 toko, masing-masing punya alamat kasir, barang, laporan, dan akun kasir sendiri", "2 toko, 1 subdomain per toko, akun kasir per karyawan", "store", False),
             ("1 kali per bulan boleh minta ganti tampilan (logo, warna, tulisan di struk)", "1 revisi tampilan per bulan", "palette", False),
             ("Bisa tanya-tanya lewat DM Instagram di jam kerja", "Support via DM Instagram (jam kerja)", "chat", False),
         ],
@@ -52,7 +52,7 @@ PACKAGES = [
                 "Progressive Web App (PWA), bisa diinstal dari browser", "smartphone", False,
             ),
             ("Tempat simpan catatan lebih besar", "Penyimpanan 5 GB", "database", False),
-            ("Untuk sampai 10 toko atau cabang, masing-masing terpisah", "10 toko, 1 subdomain & 1 akun kasir per toko", "store", False),
+            ("Untuk sampai 10 toko atau cabang, masing-masing terpisah", "10 toko, 1 subdomain per toko, akun kasir per karyawan", "store", False),
             (
                 "Boleh minta 3 tambahan kemampuan baru di aplikasi per tahun, dikerjakan lebih dulu",
                 "3 request fitur/modifikasi prioritas per tahun", "zap", False,

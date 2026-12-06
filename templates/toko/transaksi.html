@@ -1,7 +1,12 @@
 {% extends "toko/base.html" %}
 {% block toko %}
 <section class="akun-card glass" aria-labelledby="trx-title">
-  <h2 id="trx-title">{% icon "receipt" %} Transaksi</h2>
+  <div class="card-head">
+    <h2 id="trx-title">{% icon "receipt" %} Transaksi</h2>
+    <div class="head-actions">
+      <a class="btn btn-sm{% if not pending_count %} btn-ghost{% endif %}" href="{% url 'toko:persetujuan' store.subdomain %}">{% icon "shield" %}<span>Persetujuan{% if pending_count %} ({{ pending_count }}){% endif %}</span></a>
+    </div>
+  </div>
   {% include "toko/_filters.html" %}
   <div class="toko-stats compact">
     <div class="stat"><span>Penjualan</span><b>{{ report.revenue|rupiah }}</b></div>

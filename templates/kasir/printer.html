@@ -1,0 +1,143 @@
+{% extends "kasir/base.html" %}
+{% load static %}
+{% block title %}Printer — {{ store.name }}{% endblock %}
+{% block body_class %}k-page printer-page{% endblock %}
+{% block head_extra %}
+<script src="{% static 'js/printer.js' %}" defer></script>
+<script src="{% static 'js/kasir-printer.js' %}" defer></script>
+{% endblock %}
+{% block body %}
+<div class="k-wrap" data-printer-app data-test-url="{% url 'kasir:printer' %}?tes=1" data-pos-url="{% url 'kasir:pos' %}" data-default-cols="{{ default_cols }}">
+  <p class="k-back"><a href="{% url 'kasir:pos' %}">{% icon "arrow-right" "icon-sm flip" %}<span>Kembali ke kasir</span></a></p>
+
+  <section class="k-card glass k-card-wide" aria-labelledby="pr-title">
+    <p class="k-eyebrow">{{ store.name }} · {{ cashier.label }}</p>
+    <h1 class="k-title" id="pr-title">Printer struk</h1>
+    <p class="k-muted">Pengaturan ini hanya untuk <b>perangkat ini</b>. HP atau komputer kasir lain diatur sendiri-sendiri.</p>
+    <noscript><p class="alert alert-error">Halaman printer membutuhkan JavaScript. Aktifkan JavaScript, lalu muat ulang.</p></noscript>
+
+    <p class="pr-env" data-env></p>
+    <ul class="pr-notes" data-env-notes role="list" hidden></ul>
+
+    <div class="pr-status" data-status hidden>
+      <ul class="kv" role="list">
+        <li><span>Cara cetak</span><b data-st-method></b></li>
+        <li><span>Printer</span><b data-st-name></b></li>
+        <li data-st-conn-row hidden><span>Sambungan</span><b data-st-conn></b></li>
+      </ul>
+      <div class="pr-settings" data-settings hidden>
+        <div class="field">
+          <label class="field-label" for="pr-cols">Ukuran kertas</label>
+          <select id="pr-cols" data-set-cols>
+            <option value="32">58 mm (32 huruf per baris)</option>
+            <option value="42">80 mm (42 huruf per baris)</option>
+            <option value="48">80 mm (48 huruf per baris)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="pr-copies">Jumlah salinan struk</label>
+          <select id="pr-copies" data-set-copies>
+            <option value="1">1 salinan</option>
+            <option value="2">2 salinan (untuk pembeli &amp; toko)</option>
+            <option value="3">3 salinan</option>
+          </select>
+        </div>
+        <label class="pr-check"><input type="checkbox" data-set-auto><span><b>Cetak struk otomatis</b> setiap selesai bayar. Kasir tidak perlu menekan apa pun.</span></label>
+      </div>
+      <p class="pr-msg" data-st-msg role="status" aria-live="polite" hidden></p>
+      <div class="pr-actions">
+        <button class="btn" type="button" data-test-again>{% icon "printer" %}<span>Cetak tes</span></button>
+        <button class="btn btn-ghost" type="button" data-start>{% icon "settings" %}<span>Ganti printer</span></button>
+        <button class="btn btn-ghost" type="button" data-forget>{% icon "trash" %}<span>Lupakan</span></button>
+      </div>
+    </div>
+
+    <div data-empty hidden>
+      <p class="pr-lead">Belum ada printer yang dihubungkan di perangkat ini. Struk dicetak lewat dialog cetak browser, yang di HP Android sering <b>tidak menampilkan printer thermal</b>.</p>
+      <button class="btn btn-block" type="button" data-start>{% icon "printer" %}<span>Hubungkan printer</span></button>
+    </div>
+  </section>
+
+  <section class="k-card glass k-card-wide pr-wizard" data-wizard aria-labelledby="pr-wiz-title" hidden>
+    <h2 class="visually-hidden" id="pr-wiz-title">Hubungkan printer</h2>
+
+    <div data-step="ask">
+      <h2 class="pr-h" tabindex="-1">Printer Anda tersambung pakai apa?</h2>
+      <div class="pr-choices">
+        <button class="pr-choice" type="button" data-kind="bt">{% icon "send" %}<b>Bluetooth</b><small>tanpa kabel</small></button>
+        <button class="pr-choice" type="button" data-kind="usb">{% icon "link" %}<b>Kabel USB</b><small>termasuk kabel OTG ke HP</small></button>
+        <button class="pr-choice" type="button" data-kind="">{% icon "help" %}<b>Tidak tahu</b><small>coba semua cara</small></button>
+      </div>
+      <p class="k-note">Nyalakan printer dan pasang kertasnya dulu. Aplikasi mencoba cara yang cocok satu per satu; setiap cara cukup satu ketukan, lalu keluar struk tes.</p>
+    </div>
+
+    <div data-step="try" hidden>
+      <p class="k-eyebrow" data-try-count></p>
+      <h2 class="pr-h" tabindex="-1" data-try-label></h2>
+      <p data-try-help></p>
+      <p class="alert alert-error" data-try-error role="alert" hidden></p>
+      <div class="pr-stack">
+        <button class="btn btn-block" type="button" data-try-go>{% icon "search" %}<span data-try-go-label>Cari printer &amp; cetak tes</span></button>
+        <button class="btn btn-ghost btn-block" type="button" data-try-skip>Lewati, coba cara berikutnya</button>
+      </div>
+    </div>
+
+    <div data-step="confirm" hidden>
+      <h2 class="pr-h" tabindex="-1">Struk tes sudah keluar?</h2>
+      <p>Periksa printer: struk bertuliskan <b>TES PRINTER</b> harus keluar dan tulisannya terbaca, bukan huruf acak.</p>
+      <div class="pr-stack">
+        <button class="btn btn-block" type="button" data-yes>{% icon "check" %}<span>Ya, keluar dan terbaca</span></button>
+        <button class="btn btn-ghost btn-block" type="button" data-retry>Cetak tes lagi</button>
+        <button class="btn btn-ghost btn-block" type="button" data-no>Tidak keluar / berantakan</button>
+      </div>
+    </div>
+
+    <div data-step="width" hidden>
+      <h2 class="pr-h" tabindex="-1">Pilih ukuran kertas</h2>
+      <p>Lihat baris <b>A</b>, <b>B</b>, dan <b>C</b> di struk tes. Pilih baris <b>terpanjang</b> yang tanda <b>|</b> di ujungnya masih di baris yang sama (tidak turun ke baris baru).</p>
+      <div class="pr-choices">
+        {% for label, cols, paper in rulers %}
+          <button class="pr-choice" type="button" data-cols="{{ cols }}"><b>Baris {{ label }}</b><small>{{ paper }}, {{ cols }} huruf</small></button>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div data-step="finish" hidden>
+      <h2 class="pr-h" tabindex="-1">Printer siap dipakai</h2>
+      <p data-fin-summary></p>
+      <label class="pr-check" data-fin-auto-row><input type="checkbox" data-fin-auto checked><span><b>Cetak struk otomatis</b> setiap selesai bayar.</span></label>
+      <div class="pr-stack">
+        <button class="btn btn-block" type="button" data-fin-save="kasir">{% icon "check" %}<span>Simpan &amp; kembali ke kasir</span></button>
+        <button class="btn btn-ghost btn-block" type="button" data-fin-save="">Simpan</button>
+      </div>
+    </div>
+
+    <div data-step="fail" hidden>
+      <h2 class="pr-h" tabindex="-1">Belum ada cara yang berhasil</h2>
+      <ol class="k-steps">
+        <li>Pastikan printer menyala, kertasnya terpasang, dan lampunya tidak berkedip merah.</li>
+        <li>Untuk Bluetooth biasa: pasangkan (pairing) printer di <b>Pengaturan → Bluetooth</b> HP, lalu coba lagi. Lepaskan printer dari HP lain.</li>
+        <li>Pakai <b>Google Chrome</b> versi terbaru (perbarui di Play Store).</li>
+        <li>Di HP Android, pasang aplikasi gratis <b>RawBT</b> dari Play Store, lalu coba cara RawBT.</li>
+        <li>Masih gagal? Catat merek dan tipe printer (stiker di bawah printer) beserta <b>Hasil percobaan</b> di bawah, lalu sampaikan ke pemilik toko.</li>
+      </ol>
+      <button class="btn btn-block" type="button" data-restart>Coba dari awal</button>
+    </div>
+
+    <div class="pr-log-wrap" data-log-wrap hidden>
+      <h3 class="pr-log-title">Hasil percobaan</h3>
+      <ol class="pr-log" data-log></ol>
+    </div>
+    <button class="pos-link pr-cancel" type="button" data-cancel>Batal</button>
+  </section>
+
+  {# Struk tes untuk cara "Dialog cetak browser": hanya terlihat saat dicetak. #}
+  <div class="pr-print" aria-hidden="true">
+    <p class="pr-print-title">TES PRINTER</p>
+    <p>{{ store.name }}</p>
+    <p>Cara: Dialog cetak browser</p>
+    <p>{{ now|date:"d/m/Y H:i" }}</p>
+    <p>Bila struk ini terbaca, printer siap dipakai.</p>
+  </div>
+</div>
+{% endblock %}

@@ -314,7 +314,7 @@ STORES = Section(
     singular="toko",
     icon="store",
     description=(
-        "Satu toko = satu subdomain = satu akun kasir. Toko pertama dibuat otomatis saat pesanan kasir diubah menjadi Aktif; "
+        "Satu toko = satu subdomain, dengan akun kasir per karyawan. Toko pertama dibuat otomatis saat pesanan kasir diubah menjadi Aktif; "
         "toko berikutnya dibuat pelanggan sendiri dari sisa kuota paketnya. Paket, kuota, dan masa aktif disimpan per "
         "langganan (berlaku untuk semua toko di langganan itu)."
     ),

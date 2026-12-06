@@ -10,7 +10,7 @@
 {% if products %}
 <section class="akun-card glass" aria-labelledby="hitung-title">
   <div class="card-head">
-    <h2 id="hitung-title">{% icon "list" %} Hitung stok ({{ products|length }} barang)</h2>
+    <h2 id="hitung-title">{% icon "list" %} {% if is_daily %}Hitung stok hari ini{% else %}Hitung stok{% endif %} ({{ products|length }} barang)</h2>
     <div class="head-actions">
       <button class="btn btn-sm btn-ghost" type="button" data-count-scan hidden>{% icon "scan" %}<span>Scan barang</span></button>
     </div>
@@ -55,12 +55,24 @@
   <h2 id="hitung-title">{% icon "list" %} Hitung stok</h2>
   <p>Catatan stok di aplikasi hanya benar bila sesekali dicocokkan dengan barang di rak. Saat menghitung di sini, <b>angka di aplikasi disembunyikan</b>: yang menghitung hanya mengisi apa yang ia lihat, lalu aplikasi menunjukkan selisihnya.</p>
   <p class="field-help">Lebih ampuh menghitung <b>sedikit barang acak setiap hari</b> daripada semua barang sebulan sekali: tidak ada yang tahu barang mana yang akan dihitung besok.</p>
+  {% if tracked %}
+    <div class="count-daily">
+      {% if today_done %}
+        <p>{% icon "check" %}<span><b>Hitung stok hari ini sudah dikerjakan</b> ({{ today_done.created_at|date:"H:i" }}, {% if today_done.mismatched %}{{ today_done.mismatched }} barang selisih{% else %}semua cocok{% endif %}). <a href="{% url 'toko:barang-hitung-hasil' store.subdomain today_done.pk %}">Lihat hasil</a></span></p>
+      {% elif store.daily_count_size %}
+        <p>{% icon "shield" %}<span><b>Hitung stok hari ini:</b> {{ store.daily_count_size }} barang dipilih acak oleh aplikasi. Daftarnya tetap seharian, tidak bisa diacak ulang.</span></p>
+        <a class="btn" href="?harian=1">{% icon "list" %}<span>Mulai hitung hari ini</span></a>
+      {% else %}
+        <p class="field-help">Hitung stok harian sedang mati. Nyalakan di <a href="{% url 'toko:tinjauan' store.subdomain %}">Laporan → Tinjauan mingguan</a>.</p>
+      {% endif %}
+    </div>
+  {% endif %}
   {% if empty %}<p class="alert" role="status">{% icon "alert" %}<span>Belum ada barang yang dihitung stoknya. Hitung per kategori atau centang barang di daftar barang untuk mulai.</span></p>{% endif %}
   {% if problem %}<p class="alert alert-error" role="alert">{% icon "alert" %}<span>{{ problem }}</span></p>{% endif %}
 
   <div class="count-start">
     <form method="get" class="count-option">
-      <h3 class="subhead">Acak dari aplikasi</h3>
+      <h3 class="subhead">Acak tambahan</h3>
       <p class="field-help">Barang mahal dan yang lama tidak dihitung lebih sering terpilih. {{ tracked }} barang dihitung stoknya.</p>
       <div class="field">
         <label class="field-label" for="acak">Jumlah barang</label>

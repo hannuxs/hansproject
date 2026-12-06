@@ -13,10 +13,10 @@ Petunjuk pemakaian sehari-hari ada di `README.md` bagian 4 (“Aplikasi kasir”
 | Port | **Satu aplikasi, satu port (8432)** untuk semua toko. Toko dikenali dari alamat (`<nama>.hansproject.app`), bukan dari port |
 | Pengelolaan toko | **Semua di `hansproject.app`** (dashboard pemilik, login Google): toko, barang, akun kasir, transaksi, laporan, pengaturan, perpanjang |
 | Subdomain toko | **Halaman toko** di `/` + **login kasir** di `/kasir/` |
-| Toko & akun kasir | **1 toko = 1 subdomain = 1 akun kasir**, dengan barang, transaksi, dan laporan sendiri. Akun kasir (nama pengguna + PIN 6 angka) **dibuat oleh pemilik toko** dan boleh masuk di banyak perangkat sekaligus |
+| Toko & akun kasir | **1 toko = 1 subdomain**, dengan barang, transaksi, dan laporan sendiri. Akun kasir (nama pengguna + PIN 6 angka) **dibuat oleh pemilik toko**, **satu akun per karyawan** (maks. 20 per toko; sejak 6 Desember 2026, sebelumnya 1 akun per toko) dan boleh masuk di beberapa perangkat |
 | Aktivasi | Pelanggan memilih alamat toko saat memesan; toko dibuat otomatis saat admin mengubah pesanan menjadi **Aktif** |
 | Internet | Fase awal **online saja** (tanpa mode offline) |
-| Cetak struk | Fitur cetak bawaan browser, HP maupun PC |
+| Cetak struk | **Langsung ke printer thermal** (Bluetooth biasa, BLE, kabel USB/OTG, atau aplikasi RawBT) dengan perintah ESC/POS, bisa otomatis setelah bayar; atau dialog cetak browser (PC dengan driver, iPhone/AirPrint). Diatur per perangkat di `/kasir/printer/` |
 | Penyimpanan Tunas | **1 GB** (sebelumnya 1,5 GB) |
 | Masa aktif habis | 7 hari tenggang (kasir jalan + peringatan) → terkunci → **data dihapus permanen 30 hari setelah masa aktif habis**. Bayar sebelum itu = data kembali |
 | Stok barang | Fase 2 |
@@ -44,13 +44,19 @@ hansproject.app/...            → URL utama (config/urls.py): situs, /akun/, /a
 |---|---|
 | `Subscription` | langganan = satu pesanan paket: pemilik, paket, toko dari paket + tambahan, status (normal/ditangguhkan), **aktif sampai**, catatan admin. Berlaku untuk semua tokonya |
 | `Store` | langganan, pemilik, alamat (subdomain, unik), nama, alamat & telepon struk, tulisan bawah struk, lebar kertas, aktif/nonaktif (nonaktif tidak memakai kuota), penghitung nomor struk |
-| `Cashier` | **1 per toko** (OneToOne), nama pengguna, hash PIN, aktif, hitungan salah PIN, kunci sementara. Boleh punya banyak sesi (perangkat) |
+| `Cashier` | **per karyawan** (maks. 20 per toko, nama pengguna unik per toko): nama karyawan, nama pengguna, hash PIN, aktif, hitungan salah PIN, kunci sementara. Boleh punya banyak sesi (perangkat) |
 | `CashierSession` | sesi kasir (hash token), 7 hari diperpanjang otomatis |
 | `Category`, `Product` | kategori; barang (nama, barcode/kode opsional unik per toko, harga rupiah bulat, dijual/tidak, **hitung stok** ya/tidak, stok, batas stok menipis) |
 | `StockMove` | riwayat stok per barang, **tidak pernah diubah/dihapus**: jenis (terjual, transaksi batal, stok masuk, retur ke pemasok, rusak, kedaluwarsa, hilang, ambil pribadi, koreksi, hitung stok), perubahan, stok sesudahnya, harga jual saat itu, struk / hitung stok terkait, catatan, oleh siapa |
-| `StockCount` | satu kali hitung stok buta: cara memilih barang (acak/dipilih), jumlah barang, barang selisih, kurang & lebih (jumlah dan Rp harga jual) |
-| `Sale`, `SaleItem` | transaksi (nomor urut per toko `00001`, kode unik dari layar kasir, subtotal, diskon Rp/%, total, dibayar, kembalian, cara bayar, status selesai/batal + alasan); salinan nama & harga barang |
+| `StockCount` | satu kali hitung stok buta: cara memilih barang (harian/acak/dipilih), daftar harian terkait, jumlah barang, barang selisih, kurang & lebih (jumlah dan Rp harga jual) |
+| `CountPlan` | daftar hitung stok harian per toko per tanggal (barang acak, dikunci seharian) |
+| `WeeklyReview` | tanda pemilik sudah meninjau satu minggu (Senin–Minggu): jumlah hal yang dicek saat itu, catatan tindak lanjut |
+| `Shift` | shift kasir: kasir, dibuka (oleh kasir/otomatis), modal awal, ditutup (oleh kasir/pemilik), **uang dihitung kasir (buta)**, uang seharusnya, selisih, transaksi & penjualan tunai/nontunai saat ditutup, catatan kasir, diperiksa pemilik + catatannya |
+| `Approval` | persetujuan pemilik **sesudah kejadian**: struk, jenis (diskon di atas batas / permintaan batal dari kasir), status (menunggu/setuju/tolak), alasan kasir, nilai, diajukan oleh, diputuskan kapan/oleh, catatan pemilik. Satu per struk per jenis |
+| `Sale`, `SaleItem` | transaksi (nomor urut per toko `00001`, kode unik dari layar kasir, kasir, **shift**, subtotal, diskon Rp/%, total, dibayar, kembalian, cara bayar, status selesai/batal + alasan); salinan nama & harga barang |
 | `StampProgram`, `StampCard`, `StampEvent` | kartu stempel: pengaturan per toko (aktif, jumlah stempel untuk 1 hadiah 2–30, hadiah, ketentuan, batas per nomor per hari); kartu per nomor HP (stempel sekarang, total, hadiah ditukar); riwayat (stempel / tukar hadiah / koreksi, tertaut ke struk) |
+
+`Store` ditambah `daily_count_size` (0/5/10/20 barang per hari, bawaan 10), `review_discount_pct` (diskon yang perlu persetujuan sesudahnya & alarm, bawaan 20%), `require_shift` (wajib buka shift, bawaan mati), `shift_tolerance` (selisih kas wajar, bawaan Rp5.000), `cashier_count` (kasir ikut hitung stok harian, bawaan nyala).
 
 `members.Order` ditambah: `order_type` (baru/perpanjang/tambahan), `subdomain`, `store` (perpanjangan & tambahan berlaku untuk langganan toko itu), `activated_at`.
 
@@ -60,7 +66,7 @@ Migrasi `pos 0002–0004` memindahkan data lama: setiap toko lama mendapat langg
 
 - **Isolasi toko**: dashboard mengambil toko lewat `Store.objects.owned_by(member)`, lalu semua data lewat relasi (`store.products`, `store.sales`, …). Kasir: sesi hanya berlaku bila `cashier.store` = toko dari alamat yang dibuka. Diuji di `tests/test_pos.py`.
 - **Transaksi**: harga & total dihitung ulang di server dari database. Kode unik per transaksi (`client_key`) mencegah transaksi ganda saat internet putus. Nomor struk dibuat dengan kunci baris toko (`select_for_update`).
-- **Batal transaksi**: hanya pemilik, wajib alasan, data tidak dihapus, tidak dihitung di laporan.
+- **Batal transaksi**: hanya pemilik yang membatalkan (langsung, atau dengan menyetujui permintaan batal dari kasir), wajib alasan, data tidak dihapus, tidak dihitung di laporan.
 - **Laporan**: dihitung per hari di Python (tidak bergantung tabel zona waktu MariaDB). Unduh CSV (`;`, UTF-8 BOM, aman dari *CSV injection*).
 - **PIN**: 6 angka, tolak yang mudah ditebak (111111, 123456, …), hash Argon2, 5 kali salah → terkunci 15 menit, plus batas percobaan per IP. Ganti PIN / nonaktifkan = semua perangkat kasir keluar.
 - **Cookie kasir** `hp_kasir`: HttpOnly, SameSite=Strict, Secure di produksi, **tanpa atribut Domain** (hanya untuk subdomain itu).
@@ -128,11 +134,102 @@ melihat jawabannya, acak & mendadak, aturan berlaku juga untuk pemilik):
   dihitung stoknya mulai dihitung dari angka ini. Form stok di halaman barang tidak lagi punya "hitung ulang".
 - **Laporan**: bagian *Barang keluar selain penjualan* per alasan (jumlah & nilai) + ringkasan hitung stok pada periode
   itu; **Unduh riwayat stok** (CSV). Halaman Barang mengingatkan kapan terakhir hitung stok + tautan *Hitung 10 barang acak*.
-- Tes: `tests/test_pos_stok.py`. Tahap berikutnya (butuh keputusan): akun per karyawan, persetujuan diskon, tutup
-  shift dengan setoran buta, hitung stok oleh kasir, laporan pengecualian mingguan.
+- Tes: `tests/test_pos_stok.py`.
+
+## Kontrol stok anti-curang, tahap 2: ritual pemilik (6 Desember 2026)
+
+- **Hitung stok harian**: setiap hari aplikasi memilih N barang acak (bawaan 10) saat daftar pertama kali dibuka,
+  lalu **menguncinya seharian** (`CountPlan`): tidak bisa diacak ulang sampai barang "bermasalah" tidak terpilih,
+  dan setelah dikerjakan tidak bisa diulang hari itu. Diatur/dimatikan di Tinjauan mingguan. Hitung *acak tambahan*,
+  per kategori, dan pilihan sendiri tetap ada.
+- **Tinjauan mingguan** (`/laporan/tinjauan/`, logika di `apps/pos/review.py`): 7 alarm per minggu Senin–Minggu:
+  transaksi dibatalkan; diskon ≥ batas (bawaan 20%); barang keluar selain penjualan & koreksi; selisih hitung stok
+  (ditandai **kurang berulang** bila barang yang sama kurang ≥ 2 kali dalam 8 minggu); stok minus sekarang; stempel
+  tanpa struk (nomor tersamar); hari hitung harian yang terlewat. Setiap butir menautkan ke struk/barang/kartu.
+  Pemilik menandai minggu yang sudah lewat **"sudah ditinjau"** + catatan tindak lanjut (riwayatnya tersimpan);
+  minggu berjalan belum bisa ditandai. Teks halaman menegaskan alarm bukan tuduhan.
+- **Pengingat**: Ringkasan toko punya kartu *Tugas pemilik* (hitung hari ini, tinjauan minggu lalu). Dashboard akun
+  menampilkan "Tinjauan mingguan belum dibuka" hanya bila minggu lalu ada transaksi dan belum ditinjau.
+- Tes: `tests/test_pos_tinjauan.py`.
+
+## Kontrol kasir anti-curang, tahap 3 (6 Desember 2026)
+
+Keputusan pemilik: **apa pun yang perlu persetujuan pemilik tidak boleh memperlambat antrian pembayaran**. Jadi
+persetujuan selalu *sesudah kejadian*: transaksi langsung sah, pemilik memutuskan belakangan, dan semuanya tercatat
+atas nama kasir.
+
+- **Akun per karyawan** (menu **Kasir**): daftar akun, tambah akun (nama karyawan, nama pengguna, PIN), halaman per
+  akun (ubah/ganti PIN/nonaktifkan, perangkat yang masuk + keluarkan, angka 7 hari terakhir, shift terakhir). Akun yang
+  sudah punya riwayat tidak bisa dihapus, hanya dinonaktifkan. Maks. 20 akun per toko.
+- **Diskon di atas batas** (`review_discount_pct`, bawaan 20%): di keranjang muncul pilihan alasan (Pelanggan tetap,
+  Barang cacat/hampir kedaluwarsa, Promo toko, Beli banyak, Disuruh pemilik, Lainnya + teks). Tombol bayar hanya meminta
+  alasan dipilih (satu ketukan), lalu transaksi **langsung tersimpan** dan `Approval` *menunggu* dibuat. Klien lama tanpa
+  alasan tetap tersimpan dengan alasan "(alasan tidak diisi)". Dialog sukses memberi tahu kasir bahwa diskon akan diperiksa.
+- **Permintaan batal dari kasir** (`/kasir/batal/<id>/`, dari Riwayat): hanya untuk transaksi akunnya sendiri, hari ini
+  & kemarin. Transaksi **tetap tercatat** sampai pemilik setuju; setuju = `void_sale` (stok & stempel kembali). Pemilik
+  yang membatalkan langsung dari halaman transaksi otomatis menyelesaikan permintaannya.
+- **Persetujuan** (`/transaksi/persetujuan/`): daftar menunggu (setujui/tolak + catatan, "setujui semua diskon"), 30
+  keputusan terakhir. Juga bisa diputuskan di halaman detail transaksi. Ringkasan toko dan Dashboard akun menampilkan
+  jumlah yang menunggu. Menolak diskon tidak mengubah transaksi, tetapi tercatat dan masuk tinjauan/laporan per kasir.
+- **Shift & setoran buta** (`/kasir/shift/`): buka shift dengan modal awal; tutup shift dengan menghitung uang laci.
+  Kasir **tidak pernah melihat** angka seharusnya atau selisihnya (riwayat kasir juga tidak lagi menampilkan total
+  penjualan). Seharusnya = modal + penjualan tunai yang tidak dibatalkan. `require_shift` (bawaan mati): layar kasir
+  meminta buka shift dulu; bila shift tidak ada saat membayar (mis. ditutup pemilik), shift dibuka otomatis supaya
+  pembayaran **tidak pernah tertahan**. Pemilik: daftar shift (`/laporan/shift/`), detail (rincian, transaksi, permintaan
+  batal di shift itu), tandai diperiksa + catatan, tutup paksa shift yang lupa ditutup.
+- **Hitung stok oleh kasir** (`/kasir/hitung/`, bila `cashier_count` & hitung harian nyala): kasir mengerjakan daftar
+  harian yang sama dengan pemilik (sekali sehari), buta, tanpa melihat hasil/selisih. Tombol **Hitung stok** (bertanda
+  titik) muncul di layar kasir selama hari itu belum dikerjakan. Layar kasir **tidak lagi menerima angka stok** (hanya
+  tanda "stok tercatat habis" / "sisa sedikit"), supaya hitungan kasir benar-benar buta.
+- **Tinjauan mingguan** bertambah: diskon besar yang belum disetujui (yang disetujui tidak lagi jadi alarm),
+  permintaan batal ditolak/belum diputus, selisih kas di atas batas & shift bermasalah (lebih dari 24 jam belum ditutup,
+  ditutup tanpa hitungan).
+- **Laporan per kasir** (menu Laporan): transaksi, penjualan, diskon, ditolak/menunggu, dibatalkan (+ diajukan), selisih
+  kas per shift.
+- Migrasi `pos 0010` (hanya tabel `hp_pos_*`). Tes: `tests/test_pos_kasir_kontrol.py`.
 
 ## Fase berikutnya (belum dikerjakan)
 
 - **Fase 2**: promo otomatis, halaman promosi toko + editor terbatas + tombol tampilkan daftar harga, PWA (Tumbuh).
 - **Fase 3**: pengukuran tempat simpan (1 GB / 5 GB) dan pembelian tambahan dari aplikasi.
 - Kemungkinan: mode offline, foto barang, barang timbangan.
+
+## Printer struk: cetak langsung dari browser (7 Desember 2026)
+
+Masalah: tombol "Cetak struk" memakai dialog cetak browser. Di Android, dialog itu hanya menampilkan printer yang
+punya *layanan cetak* (Mopria / plugin pabrik). Kebanyakan printer thermal murah, Bluetooth maupun kabel, tidak punya,
+jadi tidak muncul. Keputusan pemilik: tetap web (tanpa aplikasi native), dengan **satu alur "Hubungkan printer"** yang
+mencoba semua cara, bukan halaman tes terpisah.
+
+- **Server** membuat struk dalam perintah ESC/POS (`apps/pos/escpos.py`): hanya ASCII (huruf beraksen diubah, karakter
+  kontrol dibuang supaya isi struk tidak bisa menyisipkan perintah), lebar 32/42/48 huruf, tinggi ganda untuk nama
+  toko & TOTAL, maju 4 baris + potong (diabaikan printer tanpa pisau). Isi sama dengan struk HTML.
+  - `GET /kasir/struk/<id>/escpos/?kolom=32|42|48` (kasir toko itu saja; lebar lain → mengikuti ukuran kertas toko).
+  - `GET /kasir/printer/?tes=1&cara=…` → struk tes (selebar 32 huruf + penggaris A/B/C untuk memilih ukuran kertas).
+- **Browser** (`static/js/printer.js`) mengirim byte itu lewat:
+  | Cara | API | Catatan |
+  |---|---|---|
+  | Bluetooth biasa | Web Serial + `bluetoothServiceClassId` SPP | Android Chrome 138+ (printer dipasangkan dulu); komputer: port COM/USB-serial |
+  | Bluetooth BLE | Web Bluetooth | Layanan printer umum (18f0, e7810a71, 49535343, ff00, ffe0, fee7, ae30), kirim per 20 byte |
+  | Kabel USB/OTG | WebUSB | Antarmuka kelas printer (7) + endpoint bulk OUT. Di Windows, printer yang sudah memakai driver ditolak → pakai dialog |
+  | RawBT | `intent:base64,…;scheme=rawbt` | Cadangan Android; bila belum terpasang Chrome membuka Play Store |
+  | Dialog cetak | `window.print()` | Komputer dengan driver, iPhone (AirPrint) |
+  Browser mewajibkan kasir memilih printer sendiri (jendela pilih perangkat) **sekali**; setelah itu printer disambung
+  ulang otomatis (`getPorts`/`getDevices`). BLE di Chrome yang belum punya `bluetooth.getDevices()` meminta pilih ulang
+  sekali setelah halaman dibuka lagi (jendela hanya menampilkan printer yang sama).
+- **Halaman Printer** (`/kasir/printer/`, menu **Printer** di layar kasir): cek perangkat & browser (iPhone, Chrome lama,
+  bukan Chrome, Bluetooth mati), pertanyaan *Bluetooth / Kabel USB / Tidak tahu* → urutan cara yang cocok → setiap cara
+  satu ketukan → struk tes → "keluar dan terbaca?" → pilih baris A/B/C (58 mm / 80 mm 42 huruf / 80 mm 48 huruf) →
+  cetak otomatis ya/tidak. Semua percobaan tercatat di **Hasil percobaan** (untuk bantuan). Pengaturan (cara, printer,
+  lebar, otomatis, 1–3 salinan) disimpan di `localStorage` perangkat itu saja, **tidak dikirim ke server**.
+- **Layar kasir**: bila *cetak otomatis* nyala, struk dikirim begitu dialog "Transaksi berhasil" muncul (masih dalam
+  ketukan Bayar), tombol berubah menjadi "Cetak ulang struk". Status: mencetak / terkirim / pesan gagal + "Cetak lewat
+  dialog browser" · "Atur printer". Transaksi **sudah tersimpan** sebelum mencetak; printer bermasalah tidak menahan
+  antrian. Tanpa printer: tautan "Printer tidak muncul? Hubungkan printer". Struk dari Riwayat: "Cetak ke printer" +
+  "Dialog cetak".
+- **Izin perangkat**: `Permissions-Policy` seluruh situs `bluetooth=(), serial=(), usb=()`; dibuka (`self`) hanya di
+  layar kasir, halaman Printer, dan struk kasir (`allow_printer` di `apps/core/middleware.py`).
+- **Tidak bisa**: iPhone/iPad + printer thermal Bluetooth (Apple tidak menyediakan Bluetooth/serial/USB untuk web; perlu
+  aplikasi native), printer yang tidak memakai ESC/POS (printer label TSPL/CPCL, printer mini dengan protokol sendiri).
+  Belum diuji dengan printer fisik: alur diuji dengan printer tiruan di Chrome; uji lapangan dengan printer pelanggan.
+- Tes: `tests/test_pos_printer.py`.

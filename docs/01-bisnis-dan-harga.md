@@ -53,7 +53,7 @@ Tagline: *Catat jualan, hitung uang, cetak struk. Cukup pakai HP.*
 | Toko Anda punya alamat di internet sendiri, contoh: `warungbudi.hansproject.app` | Subdomain *.hansproject.app |
 | Halaman promosi toko sendiri (lihat penjelasan di bawah) | Landing page toko dengan editor terbatas |
 | Tempat simpan catatan yang cukup untuk usaha kecil | Penyimpanan 1 GB |
-| Untuk 2 toko, masing-masing punya alamat kasir, barang, laporan, dan akun kasir sendiri | 2 toko, 1 subdomain & 1 akun kasir per toko |
+| Untuk 2 toko, masing-masing punya alamat kasir, barang, laporan, dan akun kasir sendiri | 2 toko, 1 subdomain per toko, akun kasir per karyawan |
 | 1 kali per bulan boleh minta ganti tampilan (logo, warna, tulisan di struk) | 1 revisi tampilan per bulan |
 | Bisa tanya-tanya di jam kerja | Support (jam kerja) — *saluran: lewat akun; PERLU KONFIRMASI pemilik* |
 
@@ -69,7 +69,7 @@ Tagline: *Catat jualan, hitung uang, cetak struk. Cukup pakai HP.*
 |---|---|
 | Ada ikon aplikasi di HP, tinggal pencet seperti aplikasi biasa. Tidak perlu download dari Play Store | Progressive Web App (PWA), bisa diinstal dari browser |
 | Tempat simpan catatan lebih besar | Penyimpanan 5 GB |
-| Untuk sampai 10 toko atau cabang, masing-masing terpisah | 10 toko, 1 subdomain & 1 akun kasir per toko |
+| Untuk sampai 10 toko atau cabang, masing-masing terpisah | 10 toko, 1 subdomain per toko, akun kasir per karyawan |
 | Boleh minta 3 tambahan kemampuan baru di aplikasi per tahun, dikerjakan lebih dulu | 3 request fitur/modifikasi prioritas per tahun |
 | Pertanyaan Anda dijawab lebih dulu | Customer service prioritas |
 

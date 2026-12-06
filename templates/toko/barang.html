@@ -22,7 +22,7 @@
   {% if store.can_edit %}<p class="field-help">Toko barang? Tekan <b>Scan barcode</b>: barang yang sudah terdaftar langsung terbuka, barcode baru langsung jadi formulir barang baru. Punya banyak barang? <a href="{% url 'toko:barang-impor' store.subdomain %}">Impor dari Excel/CSV</a>.</p>{% endif %}
   {% if tracked and store.can_edit %}
     <p class="field-help count-nudge">{% icon "list" %}<span>{% if last_count %}Hitung stok terakhir {{ last_count.created_at|timesince }} lalu ({{ last_count.items }} barang{% if last_count.mismatched %}, <a href="{% url 'toko:barang-hitung-hasil' store.subdomain last_count.pk %}">{{ last_count.mismatched }} selisih</a>{% else %}, semua cocok{% endif %}).{% else %}Stok di aplikasi hanya benar bila sesekali dicocokkan dengan barang di rak.{% endif %}
-      <a href="{% url 'toko:barang-hitung' store.subdomain %}?acak=10">Hitung 10 barang acak sekarang</a> (± 5 menit).</span></p>
+      {% if store.daily_count_size %}<a href="{% url 'toko:barang-hitung' store.subdomain %}?harian=1">Hitung stok hari ini</a> ({{ store.daily_count_size }} barang acak, ± 5 menit).{% else %}<a href="{% url 'toko:barang-hitung' store.subdomain %}?acak=10">Hitung 10 barang acak sekarang</a> (± 5 menit).{% endif %}</span></p>
   {% endif %}
   {% if low_stock %}
     <p class="alert" role="status">{% icon "alert" %}<span><b>{{ low_stock }} barang</b> stoknya menipis. <a href="?stok=menipis">Lihat</a></span></p>

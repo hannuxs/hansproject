@@ -22,6 +22,11 @@ def rupiah(value):
 
 
 @register.filter
+def rupiah_signed(value):
+    return formatting.rupiah_signed(value)
+
+
+@register.filter
 def rupiah_short(value):
     return formatting.rupiah_short(value)
 

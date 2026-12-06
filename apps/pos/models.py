@@ -3,9 +3,9 @@
 Susunannya:
 - ``Subscription`` (langganan): satu pesanan paket. Menyimpan paket, kuota toko
   (Tunas 2, Tumbuh 10, + toko tambahan yang dibeli) dan masa aktif.
-- ``Store`` (toko): SATU toko = SATU subdomain = SATU akun kasir, dengan barang,
-  kategori, transaksi, dan laporan sendiri. Toko-toko dalam satu langganan
-  tidak berbagi data. Akun kasir boleh masuk di banyak perangkat sekaligus.
+- ``Store`` (toko): SATU toko = SATU subdomain, dengan akun kasir per karyawan,
+  barang, kategori, transaksi, dan laporan sendiri. Toko-toko dalam satu langganan
+  tidak berbagi data. Setiap akun kasir boleh masuk di banyak perangkat sekaligus.
 
 Semua toko berbagi tabel yang sama (awalan ``hp_pos_``). Setiap baris punya
 kolom ``store`` dan SEMUA query wajib disaring per toko: pemilik lewat
@@ -184,7 +184,7 @@ class StoreQuerySet(models.QuerySet):
 
 
 class Store(models.Model):
-    """Satu toko: satu subdomain, satu akun kasir, barang & transaksi sendiri."""
+    """Satu toko: satu subdomain, akun kasir per karyawan, barang & transaksi sendiri."""
 
     STATE_ACTIVE, STATE_GRACE, STATE_LOCKED = STATE_ACTIVE, STATE_GRACE, STATE_LOCKED
     STATE_DELETED, STATE_SUSPENDED, STATE_INACTIVE = STATE_DELETED, STATE_SUSPENDED, STATE_INACTIVE
@@ -211,6 +211,31 @@ class Store(models.Model):
         help_text="Toko nonaktif tidak memakai kuota paket dan kasirnya tidak bisa masuk. Datanya tetap ada.",
     )
     sale_seq = models.PositiveIntegerField(default=0, editable=False)  # nomor struk terakhir
+    # Kontrol pemilik (riset anti-curang): hitung acak harian + batas alarm tinjauan mingguan.
+    DAILY_COUNT_SIZES = [(0, "Mati"), (5, "5 barang per hari"), (10, "10 barang per hari"), (20, "20 barang per hari")]
+    daily_count_size = models.PositiveSmallIntegerField(
+        "hitung stok harian", choices=DAILY_COUNT_SIZES, default=10,
+        help_text="Setiap hari aplikasi memilih barang acak untuk dihitung. Daftarnya tetap seharian (tidak bisa diacak ulang).",
+    )
+    review_discount_pct = models.PositiveSmallIntegerField(
+        "diskon perlu persetujuan mulai (%)", default=20, validators=[MinValueValidator(1), MaxValueValidator(100)],
+        help_text="Diskon sebesar ini atau lebih tetap langsung tersimpan (antrian tidak menunggu). "
+                  "Kasir memilih alasannya, lalu Anda setujui atau tolak belakangan.",
+    )
+    # Shift kasir: buka dengan modal, tutup dengan uang laci yang dihitung tanpa melihat angka sistem.
+    require_shift = models.BooleanField(
+        "wajib buka shift", default=False,
+        help_text="Kasir mengisi modal awal sebelum berjualan dan menghitung uang laci saat tutup shift.",
+    )
+    shift_tolerance = models.PositiveIntegerField(
+        "selisih kas yang dianggap wajar (Rp)", default=5000, validators=[MaxValueValidator(MAX_PRICE)],
+        help_text="Selisih setoran lebih dari ini masuk tinjauan mingguan.",
+    )
+    cashier_count = models.BooleanField(
+        "kasir ikut hitung stok harian", default=True,
+        help_text="Kasir bisa mengerjakan hitung stok harian dari layar kasir. Angka sistem dan hasilnya tidak "
+                  "ditampilkan ke kasir.",
+    )
     created_at = models.DateTimeField("dibuat", auto_now_add=True)
     updated_at = models.DateTimeField("diperbarui", auto_now=True)
 
@@ -297,11 +322,8 @@ class Store(models.Model):
         return self.subscription.can_edit
 
     @property
-    def cashier_or_none(self):
-        try:
-            return self.cashier
-        except Cashier.DoesNotExist:
-            return None
+    def has_cashier(self) -> bool:
+        return self.cashiers.exists()
 
 
 username_validator = RegexValidator(
@@ -310,13 +332,18 @@ username_validator = RegexValidator(
 )
 
 
-class Cashier(models.Model):
-    """Akun kasir toko: satu toko = satu akun (nama pengguna + PIN), dibuat pemilik toko.
+MAX_CASHIERS = 20  # akun kasir per toko
 
-    Akun yang sama boleh masuk di banyak perangkat sekaligus (HP, tablet, laptop).
+
+class Cashier(models.Model):
+    """Akun kasir: SATU akun per karyawan (nama pengguna + PIN), dibuat pemilik toko.
+
+    Akun per orang membuat setiap transaksi, diskon, pembatalan, shift, dan hitung stok
+    punya penanggung jawab yang jelas. Satu akun boleh masuk di beberapa perangkat.
     """
 
-    store = models.OneToOneField(Store, on_delete=models.CASCADE, related_name="cashier")
+    store = models.ForeignKey(Store, on_delete=models.CASCADE, related_name="cashiers")
+    name = models.CharField("nama karyawan", max_length=40, blank=True, help_text="Contoh: Siti (shift pagi).")
     username = models.CharField("nama pengguna", max_length=30, validators=[username_validator])
     pin_hash = models.CharField(max_length=128)
     is_active = models.BooleanField("aktif", default=True)
@@ -327,9 +354,15 @@ class Cashier(models.Model):
 
     class Meta:
         db_table = "hp_pos_cashier"
+        ordering = ["-is_active", "username"]
+        constraints = [models.UniqueConstraint(fields=["store", "username"], name="hp_pos_cashier_username_uniq")]
 
     def __str__(self) -> str:
         return self.username
+
+    @property
+    def label(self) -> str:
+        return f"{self.name} ({self.username})" if self.name else self.username
 
     @property
     def is_locked(self) -> bool:
@@ -414,14 +447,40 @@ class Product(models.Model):
         return self.archived_at is not None
 
 
+class CountPlan(models.Model):
+    """Daftar hitung stok harian: dipilih acak sekali per hari per toko, lalu dikunci (tidak bisa diacak ulang
+    sampai barang yang "bermasalah" tidak terpilih)."""
+
+    store = models.ForeignKey(Store, on_delete=models.CASCADE, related_name="count_plans")
+    day = models.DateField("tanggal")
+    product_ids = models.TextField("barang (nomor, dipisah koma)")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "hp_pos_count_plan"
+        ordering = ["-day"]
+        constraints = [models.UniqueConstraint(fields=["store", "day"], name="hp_pos_count_plan_day_uniq")]
+        verbose_name = "daftar hitung harian"
+        verbose_name_plural = "daftar hitung harian"
+
+    def __str__(self) -> str:
+        return f"Hitung harian {self.day}"
+
+    @property
+    def ids(self) -> list[int]:
+        return [int(v) for v in self.product_ids.split(",") if v.isdigit()]
+
+
 class StockCount(models.Model):
     """Satu kali hitung stok buta: penghitung mengisi jumlah fisik tanpa melihat angka di sistem."""
 
+    SOURCE_DAILY = "harian"
     SOURCE_RANDOM = "acak"
     SOURCE_PICK = "pilih"
-    SOURCES = [(SOURCE_RANDOM, "Acak dari aplikasi"), (SOURCE_PICK, "Dipilih pemilik")]
+    SOURCES = [(SOURCE_DAILY, "Hitung harian"), (SOURCE_RANDOM, "Acak dari aplikasi"), (SOURCE_PICK, "Dipilih pemilik")]
 
     store = models.ForeignKey(Store, on_delete=models.CASCADE, related_name="stock_counts")
+    plan = models.ForeignKey(CountPlan, null=True, blank=True, on_delete=models.SET_NULL, related_name="counts")
     source = models.CharField("cara memilih barang", max_length=8, choices=SOURCES, default=SOURCE_PICK)
     by = models.CharField("dihitung oleh", max_length=40, blank=True)
     items = models.PositiveIntegerField("barang dihitung", default=0)
@@ -444,6 +503,27 @@ class StockCount(models.Model):
     @property
     def matched(self) -> int:
         return self.items - self.mismatched
+
+
+class WeeklyReview(models.Model):
+    """Tanda pemilik sudah meninjau alarm satu minggu (Senin-Minggu), plus catatan tindak lanjutnya."""
+
+    store = models.ForeignKey(Store, on_delete=models.CASCADE, related_name="weekly_reviews")
+    week_start = models.DateField("minggu mulai (Senin)")
+    findings = models.PositiveSmallIntegerField("hal yang perlu dicek saat itu", default=0)
+    note = models.CharField("catatan tindak lanjut", max_length=300, blank=True)
+    by = models.CharField("oleh", max_length=40, blank=True)
+    reviewed_at = models.DateTimeField("ditinjau", auto_now_add=True)
+
+    class Meta:
+        db_table = "hp_pos_weekly_review"
+        ordering = ["-week_start"]
+        constraints = [models.UniqueConstraint(fields=["store", "week_start"], name="hp_pos_weekly_review_uniq")]
+        verbose_name = "tinjauan mingguan"
+        verbose_name_plural = "tinjauan mingguan"
+
+    def __str__(self) -> str:
+        return f"Tinjauan minggu {self.week_start}"
 
 
 class StockMove(models.Model):
@@ -503,6 +583,55 @@ class StockMove(models.Model):
         return self.delta * self.unit_price
 
 
+class Shift(models.Model):
+    """Shift kasir: modal awal saat buka, uang laci dihitung saat tutup (kasir tidak melihat angka sistem).
+
+    Selisih = uang dihitung - (modal + penjualan tunai). Hanya pemilik yang melihat selisihnya.
+    """
+
+    BY_CASHIER = "kasir"
+    BY_OWNER = "pemilik"
+    BY_SYSTEM = "otomatis"
+
+    store = models.ForeignKey(Store, on_delete=models.CASCADE, related_name="shifts")
+    cashier = models.ForeignKey(Cashier, null=True, blank=True, on_delete=models.SET_NULL, related_name="shifts")
+    cashier_name = models.CharField("kasir", max_length=30)
+    opened_at = models.DateTimeField("dibuka", default=timezone.now, db_index=True)
+    opening_cash = models.PositiveIntegerField("modal awal", default=0)
+    opened_by = models.CharField("dibuka oleh", max_length=10, default=BY_CASHIER)
+    closed_at = models.DateTimeField("ditutup", null=True, blank=True)
+    closed_by = models.CharField("ditutup oleh", max_length=10, blank=True)
+    counted_cash = models.PositiveBigIntegerField("uang dihitung kasir", null=True, blank=True)
+    expected_cash = models.BigIntegerField("uang seharusnya", null=True, blank=True)
+    difference = models.BigIntegerField("selisih", null=True, blank=True)
+    sales_count = models.PositiveIntegerField("transaksi", default=0)
+    cash_total = models.PositiveBigIntegerField("penjualan tunai", default=0)
+    noncash_total = models.PositiveBigIntegerField("penjualan nontunai", default=0)
+    note = models.CharField("catatan kasir", max_length=200, blank=True)
+    checked_at = models.DateTimeField("diperiksa pemilik", null=True, blank=True)
+    owner_note = models.CharField("catatan pemilik", max_length=200, blank=True)
+
+    class Meta:
+        db_table = "hp_pos_shift"
+        ordering = ["-opened_at"]
+        indexes = [models.Index(fields=["store", "closed_at"], name="hp_pos_shift_store_open")]
+
+    def __str__(self) -> str:
+        return f"Shift {self.cashier_name} {self.opened_at:%d/%m %H:%M}"
+
+    @property
+    def is_open(self) -> bool:
+        return self.closed_at is None
+
+    @property
+    def overdue(self) -> bool:
+        """Lebih dari 24 jam belum ditutup."""
+        return self.is_open and timezone.now() - self.opened_at > timedelta(hours=24)
+
+    def off_limit(self, tolerance: int) -> bool:
+        return self.difference is not None and abs(self.difference) > tolerance
+
+
 class Sale(models.Model):
     METHOD_CASH = "tunai"
     METHOD_QRIS = "qris"
@@ -521,6 +650,7 @@ class Sale(models.Model):
     store = models.ForeignKey(Store, on_delete=models.CASCADE, related_name="sales")
     cashier = models.ForeignKey(Cashier, null=True, blank=True, on_delete=models.SET_NULL, related_name="sales")
     cashier_name = models.CharField("kasir", max_length=30)
+    shift = models.ForeignKey(Shift, null=True, blank=True, on_delete=models.SET_NULL, related_name="sales")
     number = models.CharField("nomor struk", max_length=20)
     # Kode unik dari layar kasir: bila tombol Bayar terkirim dua kali (internet lambat),
     # transaksi tetap tercatat satu kali.
@@ -559,6 +689,49 @@ class Sale(models.Model):
         if self.discount_type == self.DISCOUNT_PERCENT:
             return f"Diskon {self.discount_value}%"
         return "Diskon"
+
+
+class Approval(models.Model):
+    """Persetujuan pemilik SESUDAH kejadian: antrian pembayaran tidak pernah menunggu pemilik.
+
+    - Diskon di atas batas: transaksi langsung tersimpan, kasir memilih alasan, pemilik memutuskan belakangan.
+    - Permintaan batal dari kasir: transaksi tetap tercatat sampai pemilik menyetujui pembatalannya.
+    Yang ditolak tetap tercatat (per kasir) dan masuk tinjauan mingguan.
+    """
+
+    KIND_DISCOUNT = "diskon"
+    KIND_VOID = "batal"
+    KINDS = [(KIND_DISCOUNT, "Diskon di atas batas"), (KIND_VOID, "Permintaan batal")]
+    PENDING = "menunggu"
+    APPROVED = "setuju"
+    REJECTED = "tolak"
+    STATUSES = [(PENDING, "Menunggu"), (APPROVED, "Disetujui"), (REJECTED, "Ditolak")]
+
+    store = models.ForeignKey(Store, on_delete=models.CASCADE, related_name="approvals")
+    sale = models.ForeignKey(Sale, on_delete=models.CASCADE, related_name="approvals")
+    kind = models.CharField("jenis", max_length=8, choices=KINDS)
+    status = models.CharField("status", max_length=8, choices=STATUSES, default=PENDING)
+    reason = models.CharField("alasan kasir", max_length=200, blank=True)
+    amount = models.PositiveIntegerField("nilai", default=0)
+    cashier = models.ForeignKey(Cashier, null=True, blank=True, on_delete=models.SET_NULL, related_name="approvals")
+    requested_by = models.CharField("diajukan oleh", max_length=40, blank=True)
+    created_at = models.DateTimeField("diajukan", default=timezone.now, db_index=True)
+    decided_at = models.DateTimeField("diputuskan", null=True, blank=True)
+    decided_by = models.CharField("diputuskan oleh", max_length=40, blank=True)
+    note = models.CharField("catatan pemilik", max_length=200, blank=True)
+
+    class Meta:
+        db_table = "hp_pos_approval"
+        ordering = ["-created_at"]
+        constraints = [models.UniqueConstraint(fields=["sale", "kind"], name="hp_pos_approval_sale_kind_uniq")]
+        indexes = [models.Index(fields=["store", "status"], name="hp_pos_approval_store_status")]
+
+    def __str__(self) -> str:
+        return f"{self.get_kind_display()} {self.sale_id} ({self.status})"
+
+    @property
+    def is_pending(self) -> bool:
+        return self.status == self.PENDING
 
 
 class SaleItem(models.Model):

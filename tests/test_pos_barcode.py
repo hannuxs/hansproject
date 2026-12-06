@@ -109,8 +109,13 @@ class StockCheckoutTests(SeededTestCase):
         data = r.context["pos_data"]
         mie = next(p for p in data["products"] if p["id"] == self.mie.pk)
         kopi = next(p for p in data["products"] if p["id"] == self.kopi.pk)
-        self.assertEqual((mie["k"], mie["s"]), (EAN, 5))
-        self.assertNotIn("s", kopi)
+        # Kasir tidak menerima angka stok (hitung stok buta), hanya tanda habis/sedikit.
+        self.assertEqual(mie["k"], EAN)
+        self.assertFalse({"s", "x", "l"} & set(mie))
+        self.assertNotIn("x", kopi)
+        Product.objects.filter(pk=self.mie.pk).update(stock=0)
+        data = self.kasir.get("/kasir/").context["pos_data"]
+        self.assertEqual(next(p for p in data["products"] if p["id"] == self.mie.pk).get("x"), 1)
         self.assertContains(r, "data-scan")
         self.assertIn("camera=()", self.kasir.get("/kasir/riwayat/")["Permissions-Policy"])
 

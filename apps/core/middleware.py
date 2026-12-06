@@ -37,7 +37,26 @@ class SecurityHeadersMiddleware:
         return response
 
 
+def allow_features(response, *features: str):
+    """Izinkan fitur perangkat tertentu hanya di halaman ini; halaman lain tetap ``fitur=()``.
+
+    Contoh: kamera untuk scan barcode, ``bluetooth``/``serial``/``usb`` untuk cetak struk langsung ke printer.
+    """
+    policy = response.get("Permissions-Policy") or settings.PERMISSIONS_POLICY
+    for feature in features:
+        policy = policy.replace(f"{feature}=()", f"{feature}=(self)")
+    response["Permissions-Policy"] = policy
+    return response
+
+
+PRINTER_FEATURES = ("bluetooth", "serial", "usb")
+
+
 def allow_camera(response):
     """Izinkan kamera (scan barcode) hanya di halaman ini; halaman lain tetap camera=()."""
-    response["Permissions-Policy"] = settings.PERMISSIONS_POLICY.replace("camera=()", "camera=(self)")
-    return response
+    return allow_features(response, "camera")
+
+
+def allow_printer(response):
+    """Izinkan Bluetooth, port serial, dan USB untuk cetak struk langsung ke printer (halaman kasir saja)."""
+    return allow_features(response, *PRINTER_FEATURES)

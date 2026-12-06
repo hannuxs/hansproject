@@ -1,0 +1,57 @@
+{% extends "kasir/base.html" %}
+{% load static %}
+{% block title %}Shift — {{ store.name }}{% endblock %}
+{% block body %}
+<div class="k-wrap">
+  {% if current or not store.require_shift %}
+    <p class="k-back"><a href="{% url 'kasir:pos' %}">{% icon "arrow-right" "icon-sm flip" %}<span>Kembali ke kasir</span></a></p>
+  {% endif %}
+  <div class="k-card glass k-card-wide">
+    <p class="k-eyebrow">{{ store.name }} · {{ cashier.label }}</p>
+    {% if error %}<p class="alert alert-error" role="alert">{% icon "alert" %}<span>{{ error }}</span></p>{% endif %}
+
+    {% if done %}
+      <h1 class="k-title">Shift ditutup</h1>
+      <p class="alert alert-success" role="status">{% icon "check" %}<span>Uang laci yang Anda hitung: <b>{{ done.counted_cash|rupiah }}</b>. Serahkan uangnya ke pemilik/penanggung jawab toko sesuai aturan toko.</span></p>
+      <p class="k-note">Pemilik toko mencocokkan setoran ini dengan catatan. Terima kasih.</p>
+      <form method="post" action="{% url 'kasir:keluar' %}">
+        {% csrf_token %}
+        <button class="btn btn-block" type="submit">{% icon "logout" %}<span>Keluar dari kasir</span></button>
+      </form>
+    {% elif current %}
+      <h1 class="k-title">Tutup shift</h1>
+      <ul class="kv" role="list">
+        <li><span>Dibuka</span><b>{{ current.opened_at|date:"D j M, H:i" }}</b></li>
+        <li><span>Modal awal</span><b>{{ current.opening_cash|rupiah }}</b></li>
+        <li><span>Transaksi di shift ini</span><b>{{ current_count }}</b></li>
+      </ul>
+      <ol class="k-steps">
+        <li>Keluarkan <b>semua uang tunai</b> dari laci, termasuk modal awal.</li>
+        <li>Hitung dua kali. Jangan dikurangi apa pun; uang yang dipakai belanja toko tulis di catatan.</li>
+        <li>Isi jumlahnya di bawah. Aplikasi tidak menampilkan angka seharusnya: pemilik yang mencocokkan.</li>
+      </ol>
+      <form method="post" class="k-form" novalidate data-confirm="Tutup shift sekarang? Jumlah uang tidak bisa diubah setelah disimpan.">
+        {% csrf_token %}<input type="hidden" name="aksi" value="tutup">
+        {{ close_form.counted_cash.as_field_group }}
+        {{ close_form.note.as_field_group }}
+        <button class="btn btn-block" type="submit">{% icon "check" %}<span>Simpan &amp; tutup shift</span></button>
+      </form>
+    {% else %}
+      <h1 class="k-title">Buka shift</h1>
+      {% if store.require_shift %}<p class="k-lead">Toko ini mewajibkan shift. Isi modal awal dulu, lalu mulai berjualan.</p>{% endif %}
+      <p class="k-muted">Hitung uang kembalian yang ada di laci sekarang. Saat pulang, Anda menutup shift dan menghitung uang laci lagi.</p>
+      <form method="post" class="k-form" novalidate>
+        {% csrf_token %}<input type="hidden" name="aksi" value="buka">
+        {{ open_form.opening_cash.as_field_group }}
+        <button class="btn btn-block" type="submit">{% icon "check" %}<span>Buka shift &amp; mulai berjualan</span></button>
+      </form>
+      {% if store.require_shift %}
+        <form method="post" action="{% url 'kasir:keluar' %}" class="k-foot">
+          {% csrf_token %}<button class="pos-link" type="submit">Bukan Anda? Keluar</button>
+        </form>
+      {% endif %}
+    {% endif %}
+  </div>
+</div>
+<script src="{% static 'js/kasir.js' %}" defer></script>
+{% endblock %}
