@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Exists, OuterRef, Sum
+from django.db.models import Count, Exists, F, OuterRef, Sum
 from django.utils import timezone
 
 from .models import (
@@ -24,6 +24,7 @@ from .models import (
     Product,
     Sale,
     SaleItem,
+    StockMove,
     Store,
     Subscription,
     add_months,
@@ -329,6 +330,8 @@ def checkout(cashier: Cashier, payload: dict) -> CheckoutResult:
                     for product, qty, line_total in lines
                 ]
             )
+            _move_stock([(product, -qty) for product, qty, _ in lines if product.track_stock], StockMove.KIND_SALE,
+                        sale=sale, by=cashier.username)
     except IntegrityError:
         # Tombol Bayar terkirim dua kali bersamaan: pakai transaksi yang sudah tersimpan.
         existing = Sale.objects.filter(store=store, client_key=key).first()
@@ -336,6 +339,32 @@ def checkout(cashier: Cashier, payload: dict) -> CheckoutResult:
             raise
         return CheckoutResult(existing, duplicate=True)
     return CheckoutResult(sale)
+
+
+def _move_stock(changes: list[tuple[Product, int]], kind: str, *, sale: Sale | None = None, by: str = "",
+                note: str = "") -> None:
+    """Ubah stok beberapa barang (atomik, F() supaya aman saat dua kasir menjual bersamaan) + catat riwayatnya."""
+    for product, delta in sorted(changes, key=lambda c: c[0].pk):  # urutan tetap: hindari deadlock
+        if not delta:
+            continue
+        Product.objects.filter(pk=product.pk).update(stock=F("stock") + delta)
+        after = Product.objects.filter(pk=product.pk).values_list("stock", flat=True).first()
+        StockMove.objects.create(product=product, kind=kind, delta=delta, stock_after=after or 0, sale=sale,
+                                 by=by[:40], note=note[:120])
+
+
+def adjust_stock(product: Product, *, delta: int = 0, set_to: int | None = None, kind: str = StockMove.KIND_IN,
+                 note: str = "", by: str = "pemilik") -> Product:
+    """Stok masuk (+), keluar/rusak (-), atau koreksi ke angka tertentu (hasil hitung fisik)."""
+    with transaction.atomic():
+        current = Product.objects.select_for_update().values_list("stock", flat=True).get(pk=product.pk)
+        if set_to is not None:
+            delta = set_to - current
+            kind = StockMove.KIND_ADJUST
+        if delta:
+            _move_stock([(product, delta)], kind, by=by, note=note)
+    product.refresh_from_db(fields=["stock"])
+    return product
 
 
 def void_sale(sale: Sale, reason: str) -> None:
@@ -347,7 +376,12 @@ def void_sale(sale: Sale, reason: str) -> None:
     sale.status = Sale.STATUS_VOID
     sale.void_reason = reason
     sale.voided_at = timezone.now()
-    sale.save(update_fields=["status", "void_reason", "voided_at"])
+    with transaction.atomic():
+        sale.save(update_fields=["status", "void_reason", "voided_at"])
+        # Stok barang dari transaksi ini dikembalikan (hanya yang memang dikurangi saat terjual).
+        sold = sale.stock_moves.filter(kind=StockMove.KIND_SALE).select_related("product")
+        _move_stock([(m.product, -m.delta) for m in sold], StockMove.KIND_VOID, sale=sale, by="pemilik",
+                    note=f"Transaksi {sale.number} dibatalkan")
     from . import stamps
 
     stamps.revoke_for_sale(sale)  # stempel dari transaksi yang dibatalkan ikut ditarik

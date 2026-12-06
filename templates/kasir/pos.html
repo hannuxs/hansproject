@@ -2,7 +2,12 @@
 {% load static %}
 {% block title %}Kasir — {{ store.name }}{% endblock %}
 {% block body_class %}pos-body{% endblock %}
-{% block head_extra %}<script src="{% static 'js/kasir.js' %}" defer></script>{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="{% static 'css/scanner.css' %}">
+<script src="{% static 'js/ean-decoder.js' %}" defer></script>
+<script src="{% static 'js/scanner.js' %}" defer></script>
+<script src="{% static 'js/kasir.js' %}" defer></script>
+{% endblock %}
 {% block body %}
 <div class="pos" data-pos-app data-cashier="{{ cashier.pk }}">
   <header class="pos-top">
@@ -30,8 +35,10 @@
       <div class="pos-search">
         {% icon "list" "icon-sm" %}
         <label class="visually-hidden" for="pos-q">Cari barang</label>
-        <input id="pos-q" type="search" placeholder="Cari nama atau kode barang" autocomplete="off" enterkeyhint="search" data-search>
+        <input id="pos-q" type="search" placeholder="Cari nama, kode, atau scan barcode" autocomplete="off" enterkeyhint="search" data-search>
+        <button type="button" class="pos-scan-btn" data-scan aria-label="Scan barcode dengan kamera">{% icon "scan" %}<span>Scan</span></button>
       </div>
+      <p class="pos-toast" data-toast role="status" aria-live="polite" hidden></p>
       <div class="pos-cats" data-cats aria-label="Kategori"></div>
       <div class="pos-grid" data-grid></div>
       <p class="pos-empty" data-grid-empty hidden>

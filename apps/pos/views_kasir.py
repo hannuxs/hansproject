@@ -15,6 +15,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from apps.core import ratelimit
+from apps.core.middleware import allow_camera
 from apps.core.privacy import ip_hash
 
 from . import cashier_auth, pages, palette, services, stamps
@@ -148,12 +149,14 @@ def keluar(request):
 def pos(request):
     store = request.store
     products = [
-        {"id": p.pk, "n": p.name, "p": p.price, "c": p.category_id or 0, "k": p.code}
-        for p in store.products.filter(is_active=True).only("pk", "name", "price", "category_id", "code")
+        {"id": p.pk, "n": p.name, "p": p.price, "c": p.category_id or 0, "k": p.code,
+         **({"s": p.stock} if p.track_stock else {})}
+        for p in store.products.filter(is_active=True).only(
+            "pk", "name", "price", "category_id", "code", "track_stock", "stock")
     ]
     used = {p["c"] for p in products}
     categories = [{"id": c.pk, "n": c.name} for c in store.categories.all() if c.pk in used]
-    return render(
+    return allow_camera(render(
         request,
         "kasir/pos.html",
         {
@@ -164,7 +167,7 @@ def pos(request):
             "stamp_active": bool(stamps.active_program(store)),
             "in_grace": store.state() == Store.STATE_GRACE,
         },
-    )
+    ))
 
 
 def _stamp_data(store: Store) -> dict | None:

@@ -46,7 +46,8 @@ hansproject.app/...            → URL utama (config/urls.py): situs, /akun/, /a
 | `Store` | langganan, pemilik, alamat (subdomain, unik), nama, alamat & telepon struk, tulisan bawah struk, lebar kertas, aktif/nonaktif (nonaktif tidak memakai kuota), penghitung nomor struk |
 | `Cashier` | **1 per toko** (OneToOne), nama pengguna, hash PIN, aktif, hitungan salah PIN, kunci sementara. Boleh punya banyak sesi (perangkat) |
 | `CashierSession` | sesi kasir (hash token), 7 hari diperpanjang otomatis |
-| `Category`, `Product` | kategori; barang (nama, kode opsional unik per toko, harga rupiah bulat, dijual/tidak) |
+| `Category`, `Product` | kategori; barang (nama, barcode/kode opsional unik per toko, harga rupiah bulat, dijual/tidak, **hitung stok** ya/tidak, stok, batas stok menipis) |
+| `StockMove` | riwayat stok per barang: jenis (terjual / transaksi batal / stok masuk / koreksi), perubahan, stok sesudahnya, struk terkait, catatan, oleh siapa |
 | `Sale`, `SaleItem` | transaksi (nomor urut per toko `00001`, kode unik dari layar kasir, subtotal, diskon Rp/%, total, dibayar, kembalian, cara bayar, status selesai/batal + alasan); salinan nama & harga barang |
 | `StampProgram`, `StampCard`, `StampEvent` | kartu stempel: pengaturan per toko (aktif, jumlah stempel untuk 1 hadiah 2–30, hadiah, ketentuan, batas per nomor per hari); kartu per nomor HP (stempel sekarang, total, hadiah ditukar); riwayat (stempel / tukar hadiah / koreksi, tertaut ke struk) |
 
@@ -81,8 +82,34 @@ Migrasi `pos 0002–0004` memindahkan data lama: setiap toko lama mendapat langg
 - Stempel tidak hangus. Mematikan program tidak menghapus stempel. Logika di `apps/pos/stamps.py`, tes di
   `tests/test_pos_stempel.py`.
 
+## Toko barang: barcode, scan kamera, stok (6 Desember 2026)
+
+- **Barcode barang**: kolom *Barcode / kode barang* menerima EAN-13, EAN-8, UPC-A (angka cek diperiksa; salah ketik ditolak)
+  atau kode bebas (mis. `KS01`). Unik per toko, tanpa beda huruf besar/kecil. UPC-A 12 angka dianggap sama dengan EAN-13
+  berawalan 0. Barang tanpa barcode bisa diberi **barcode toko otomatis** `200` + nomor barang + angka cek
+  (awalan 200–299 = kode internal toko menurut GS1, tidak bentrok dengan barcode pabrik). Logika di `apps/pos/barcodes.py`.
+- **Scan kamera** (`static/js/scanner.js`): `BarcodeDetector` bila ada (Chrome Android), selain itu pembaca EAN/UPC
+  buatan sendiri (`static/js/ean-decoder.js`, tanpa pustaka pihak ketiga) untuk iPhone & Chrome laptop. Kamera hanya
+  diizinkan di halaman yang memakainya: `allow_camera()` mengubah `Permissions-Policy` menjadi `camera=(self)`, halaman
+  lain tetap `camera=()`. Butuh HTTPS (atau `localhost`).
+- **Layar kasir**: tombol *Scan* membuka kamera terus-menerus (setiap barcode = +1, barcode yang masih di depan kamera
+  tidak dihitung dua kali). Pemindai USB/Bluetooth (mengetik + Enter) bekerja di kotak cari maupun tanpa fokus.
+  Barcode belum terdaftar → pemberitahuan. Barang yang dihitung stoknya menampilkan sisa stok.
+- **Pemilik, menu Barang**: *Scan barcode* → barang terdaftar langsung terbuka, barcode baru langsung jadi formulir barang
+  baru berisi barcode itu (*Simpan & scan lagi* untuk mendaftarkan banyak barang berturut-turut). Filter *stok menipis* /
+  *belum ada barcode*. Centang barang → **cetak label** (nama, harga, barcode; A4, 3 kolom, 1–50 lembar per barang).
+- **Stok** (opsional per barang): berkurang saat transaksi (dalam transaksi database yang sama, `F()`), kembali saat
+  transaksi dibatalkan, tidak berkurang dua kali bila transaksi terkirim ulang. Penjualan **tidak pernah ditolak** karena
+  stok; stok boleh minus. Pemilik mencatat *stok masuk*, *keluar/rusak*, atau *hitung ulang*; semua tercatat di `StockMove`.
+- **Impor/ekspor CSV** (`apps/pos/importer.py`): kolom nama, harga (wajib), barcode, kategori, stok, dijual. Pemisah `,`/`;`
+  dikenali otomatis, maks. 2 MB / 5.000 baris. Semua baris diperiksa dulu; satu baris salah = tidak ada yang disimpan.
+  Barcode yang sudah dirusak Excel (`8,99E+12`) ditolak dengan pesan jelas. Ekspor menulis barcode angka sebagai
+  `="…"` agar angka 0 di depan tidak hilang di Excel, dan bisa langsung diimpor ulang.
+- Belum: barang timbangan (jumlah desimal), barcode berharga/berat (awalan 02/2x dengan harga), Code 128 di pembaca
+  cadangan (hanya EAN/UPC; `BarcodeDetector` membaca lebih banyak jenis). Tes di `tests/test_pos_barcode.py`.
+
 ## Fase berikutnya (belum dikerjakan)
 
-- **Fase 2**: promo otomatis, halaman promosi toko + editor terbatas + tombol tampilkan daftar harga, PWA (Tumbuh), stok barang.
+- **Fase 2**: promo otomatis, halaman promosi toko + editor terbatas + tombol tampilkan daftar harga, PWA (Tumbuh).
 - **Fase 3**: pengukuran tempat simpan (1 GB / 5 GB) dan pembelian tambahan dari aplikasi.
-- Kemungkinan: mode offline, foto barang, pemindai kamera.
+- Kemungkinan: mode offline, foto barang, barang timbangan.

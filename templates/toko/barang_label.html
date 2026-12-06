@@ -1,0 +1,34 @@
+{% load static %}<!doctype html>
+{% comment %}
+  Label barcode + nama + harga untuk dicetak di kertas A4 (atau kertas stiker A4), lalu digunting/ditempel.
+{% endcomment %}
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Label barcode — {{ store.name }}</title>
+  <link rel="stylesheet" href="{% static 'css/base.css' %}">
+  <link rel="stylesheet" href="{% static 'css/label.css' %}">
+  <script src="{% static 'js/struk.js' %}" defer></script>
+</head>
+<body class="label-page">
+  <div class="label-tools">
+    <a class="btn btn-sm btn-ghost" href="{{ back_url }}">← Kembali</a>
+    {% if labels %}<button class="btn btn-sm" type="button" data-print>Cetak {{ labels|length }} label</button>{% endif %}
+  </div>
+  {% if skipped %}
+    <p class="label-note">Tidak dicetak (belum punya barcode EAN/UPC): {% for p in skipped %}<b>{{ p.name }}</b>{% if not forloop.last %}, {% endif %}{% endfor %}. Buka barangnya lalu centang <b>Buat barcode toko otomatis</b> (kosongkan kolom barcode dulu).</p>
+  {% endif %}
+  {% if not labels and not skipped %}<p class="label-note">Belum ada barang yang dipilih. Centang barang di daftar barang.</p>{% endif %}
+  <main class="labels">
+    {% for l in labels %}
+      <div class="label">
+        <p class="label-name">{{ l.product.name }}</p>
+        <p class="label-price">{{ l.product.price|rupiah }}</p>
+        {{ l.svg }}
+      </div>
+    {% endfor %}
+  </main>
+</body>
+</html>

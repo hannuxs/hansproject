@@ -370,22 +370,69 @@ class Product(models.Model):
     )
     name = models.CharField("nama barang", max_length=80)
     code = models.CharField(
-        "kode barang", max_length=40, blank=True, help_text="Opsional. Misalnya kode di kemasan (barcode)."
+        "barcode / kode barang", max_length=40, blank=True,
+        help_text="Opsional. Scan barcode di kemasan, ketik kode singkat (mis. KS01), atau biarkan kosong.",
     )
     price = models.PositiveIntegerField(
         "harga jual (Rp)", validators=[MinValueValidator(0), MaxValueValidator(MAX_PRICE)]
     )
     is_active = models.BooleanField("dijual", default=True, help_text="Matikan bila barang sedang tidak dijual.")
+    # Stok (opsional per barang, untuk toko barang/retail). Stok boleh minus: kasir tetap bisa menjual barang
+    # yang ada di tangan walau catatan stok belum diperbarui; pemilik melihatnya sebagai "perlu dicek".
+    track_stock = models.BooleanField(
+        "hitung stok", default=False,
+        help_text="Stok berkurang otomatis setiap terjual dan kembali bila transaksi dibatalkan.",
+    )
+    stock = models.IntegerField("stok", default=0)
+    stock_min = models.PositiveIntegerField(
+        "peringatan stok menipis", default=3, validators=[MaxValueValidator(MAX_QTY)],
+        help_text="Barang ditandai \"stok menipis\" bila stok sama atau di bawah angka ini.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         db_table = "hp_pos_product"
         ordering = ["name"]
-        indexes = [models.Index(fields=["store", "is_active"], name="hp_pos_product_store_active")]
+        indexes = [
+            models.Index(fields=["store", "is_active"], name="hp_pos_product_store_active"),
+            models.Index(fields=["store", "code"], name="hp_pos_product_store_code"),
+        ]
 
     def __str__(self) -> str:
         return self.name
+
+    @property
+    def stock_low(self) -> bool:
+        return self.track_stock and self.stock <= self.stock_min
+
+
+class StockMove(models.Model):
+    """Riwayat perubahan stok satu barang (terjual, batal, tambah stok, koreksi, impor)."""
+
+    KIND_SALE = "jual"
+    KIND_VOID = "batal"
+    KIND_IN = "masuk"
+    KIND_ADJUST = "koreksi"
+    KINDS = [(KIND_SALE, "Terjual"), (KIND_VOID, "Transaksi batal"), (KIND_IN, "Stok masuk"), (KIND_ADJUST, "Koreksi")]
+
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="stock_moves")
+    kind = models.CharField("jenis", max_length=8, choices=KINDS)
+    delta = models.IntegerField("perubahan")
+    stock_after = models.IntegerField("stok setelahnya")
+    sale = models.ForeignKey("Sale", null=True, blank=True, on_delete=models.SET_NULL, related_name="stock_moves")
+    note = models.CharField("catatan", max_length=120, blank=True)
+    by = models.CharField("oleh", max_length=40, blank=True)
+    created_at = models.DateTimeField("waktu", auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = "hp_pos_stock_move"
+        ordering = ["-created_at", "-pk"]
+        verbose_name = "riwayat stok"
+        verbose_name_plural = "riwayat stok"
+
+    def __str__(self) -> str:
+        return f"{self.get_kind_display()} {self.delta:+d}"
 
 
 class Sale(models.Model):

@@ -35,3 +35,9 @@ class SecurityHeadersMiddleware:
             response["X-Robots-Tag"] = "noindex, nofollow, noarchive"
             response["Cache-Control"] = "no-store, max-age=0"
         return response
+
+
+def allow_camera(response):
+    """Izinkan kamera (scan barcode) hanya di halaman ini; halaman lain tetap camera=()."""
+    response["Permissions-Policy"] = settings.PERMISSIONS_POLICY.replace("camera=()", "camera=(self)")
+    return response

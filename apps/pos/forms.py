@@ -7,19 +7,21 @@ from urllib.parse import urlsplit
 from django import forms
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import UploadedFile
-from django.db import models
+from django.db import models, transaction
 
 from apps.content.models import Package
 from apps.core.images import ImageRule, process_image
 
-from . import palette, services, subdomains
+from . import barcodes, palette, services, subdomains
 from .cashier_auth import set_pin
 from .models import (
     MAX_PRICE,
+    MAX_QTY,
     Cashier,
     Category,
     Product,
     StampProgram,
+    StockMove,
     Store,
     StoreHighlight,
     StorePage,
@@ -170,10 +172,18 @@ class CategoryForm(forms.ModelForm):
 
 class ProductForm(forms.ModelForm):
     price = RupiahField(label="Harga jual (Rp)")
+    initial_stock = forms.IntegerField(
+        label="Stok awal", required=False, min_value=0, max_value=MAX_QTY * 100,
+        help_text="Jumlah barang yang ada sekarang. Selanjutnya ubah stok lewat \"Stok masuk / koreksi\".",
+    )
+    auto_barcode = forms.BooleanField(
+        label="Buat barcode toko otomatis", required=False,
+        help_text="Untuk barang tanpa barcode di kemasan. Barcode bisa dicetak sebagai label lalu ditempel.",
+    )
 
     class Meta:
         model = Product
-        fields = ["name", "category", "price", "code", "is_active"]
+        fields = ["name", "category", "price", "code", "is_active", "track_stock", "stock_min"]
         widgets = {"name": forms.TextInput(attrs={"placeholder": "Contoh: Kopi Susu", "autocomplete": "off"})}
 
     def __init__(self, *args, store: Store, **kwargs):
@@ -181,29 +191,75 @@ class ProductForm(forms.ModelForm):
         self.store = store
         self.fields["category"].queryset = store.categories.all()
         self.fields["category"].empty_label = "Tanpa kategori"
-        self.fields["code"].widget.attrs.update({"autocomplete": "off", "spellcheck": "false"})
+        self.fields["code"].widget.attrs.update({
+            "autocomplete": "off", "spellcheck": "false", "autocapitalize": "characters", "data-barcode-input": "",
+        })
+        self.fields["stock_min"].required = False
+        if self.instance.pk:
+            del self.fields["initial_stock"]
+            if self.instance.code:
+                del self.fields["auto_barcode"]
 
     def clean_name(self):
         return clean_text(self.cleaned_data["name"])
 
+    def clean_stock_min(self):
+        value = self.cleaned_data.get("stock_min")
+        return 3 if value is None else value
+
     def clean_code(self):
-        code = clean_text(self.cleaned_data["code"])
-        if code and self.store.products.filter(code=code).exclude(pk=self.instance.pk).exists():
-            raise ValidationError("Kode barang ini sudah dipakai barang lain.")
+        code = barcodes.clean(self.cleaned_data["code"])
+        if barcodes.is_gtin(code) and not barcodes.gtin_valid(code):
+            raise ValidationError("Barcode ini tidak sah (angka terakhirnya tidak cocok). Scan ulang atau periksa ketikan.")
+        if code and self.store.products.filter(code__iexact=code).exclude(pk=self.instance.pk).exists():
+            raise ValidationError("Barcode / kode ini sudah dipakai barang lain.")
         return code
 
     def clean(self):
         cleaned = super().clean()
         if not self.instance.pk and self.store.products.count() >= services.MAX_PRODUCTS_PER_STORE:
             raise ValidationError(f"Jumlah barang sudah mencapai batas ({services.MAX_PRODUCTS_PER_STORE}).")
+        if cleaned.get("auto_barcode") and cleaned.get("code"):
+            self.add_error("auto_barcode", "Kosongkan kolom barcode bila ingin dibuatkan barcode toko.")
         return cleaned
 
     def save(self, commit=True):
         obj = super().save(commit=False)
         obj.store = self.store
         if commit:
-            obj.save()
+            with transaction.atomic():
+                is_new = obj.pk is None
+                obj.save()
+                if self.cleaned_data.get("auto_barcode") and not obj.code:
+                    obj.code = barcodes.internal_code(obj.pk)
+                    obj.save(update_fields=["code"])
+                if is_new and obj.track_stock and self.cleaned_data.get("initial_stock"):
+                    services.adjust_stock(obj, delta=self.cleaned_data["initial_stock"], note="Stok awal")
         return obj
+
+
+class StockForm(forms.Form):
+    """Stok masuk (belanja/kiriman), keluar (rusak/hilang/dipakai), atau hitung ulang (stok opname)."""
+
+    KINDS = [("masuk", "Stok masuk (+)"), ("keluar", "Stok keluar / rusak (−)"), ("hitung", "Hitung ulang (stok sebenarnya)")]
+    kind = forms.ChoiceField(label="Jenis", choices=KINDS, initial="masuk", widget=forms.RadioSelect)
+    qty = forms.IntegerField(label="Jumlah", min_value=0, max_value=MAX_QTY * 100)
+    note = forms.CharField(label="Catatan (opsional)", max_length=120, required=False,
+                           widget=forms.TextInput(attrs={"placeholder": "Contoh: kiriman dari agen"}))
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("kind") in ("masuk", "keluar") and not cleaned.get("qty"):
+            self.add_error("qty", "Isi jumlahnya.")
+        return cleaned
+
+    def apply(self, product: Product) -> Product:
+        kind, qty, note = self.cleaned_data["kind"], self.cleaned_data["qty"], clean_text(self.cleaned_data["note"])
+        if kind == "hitung":
+            return services.adjust_stock(product, set_to=qty, note=note or "Hitung ulang stok")
+        if kind == "keluar":
+            return services.adjust_stock(product, delta=-qty, kind=StockMove.KIND_ADJUST, note=note or "Stok keluar")
+        return services.adjust_stock(product, delta=qty, note=note)
 
 
 class NewStoreForm(forms.Form):

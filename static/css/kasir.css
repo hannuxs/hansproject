@@ -242,3 +242,15 @@ body.k-page, body.pos-body {
 .pos-stamp-result { font-size: 0.9rem; color: var(--green-dark); }
 .pos-stamp-result.is-error { color: #b91c1c; }
 .pos-stamp .stamp-redeem { --btn-bg: var(--green); }
+
+/* Scan barcode (kamera) & info stok di layar kasir */
+.pos-scan-btn {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; margin-right: -4px; padding: 0 12px;
+  border: 0; background: var(--grad-deep); color: var(--white); font: inherit; font-weight: 800; cursor: pointer;
+}
+.pos-search .pos-scan-btn .icon { color: var(--white); }
+.pos-toast { margin: 0; padding: 10px 12px; font-weight: 700; background: #dcf2e4; color: #0f5c37; }
+.pos-toast.is-bad { background: #fde3df; color: #9b1c0c; }
+.pos-item-stock { font-size: 0.8rem; font-weight: 700; color: var(--muted); }
+.pos-item-stock.is-low { color: #b45309; }
+.pos-item-stock.is-out { color: #b91c1c; }

@@ -18,7 +18,7 @@ from urllib.parse import urlencode
 
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, F, Q, Sum
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -26,13 +26,14 @@ from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from apps.content import services as content_services
+from apps.core.middleware import allow_camera
 from apps.core.formatting import rupiah
 from apps.members import auth
 from apps.members.models import Order
 from apps.members import charts
 from apps.members.navigation import akun_tabs
 
-from . import pages, palette, services, stamps
+from . import barcodes, importer, pages, palette, services, stamps
 from .forms import (
     AddStoreOrderForm,
     CashierForm,
@@ -43,6 +44,7 @@ from .forms import (
     RenewForm,
     StampAdjustForm,
     StampProgramForm,
+    StockForm,
     StorePageForm,
     StoreSettingsForm,
     VoidForm,
@@ -54,6 +56,7 @@ log = logging.getLogger("hans")
 NOTICES = {
     "barang": "Barang tersimpan.",
     "barang-hapus": "Barang dihapus.",
+    "stok": "Stok tersimpan.",
     "kategori": "Kategori tersimpan.",
     "kategori-hapus": "Kategori dihapus. Barang di dalamnya sekarang tanpa kategori.",
     "kasir": "Akun kasir tersimpan.",
@@ -218,43 +221,169 @@ def barang(request, store: Store):
     products = store.products.select_related("category")
     q = request.GET.get("q", "").strip()[:60]
     cat = request.GET.get("kategori", "")
+    stok = request.GET.get("stok", "")
     if q:
-        products = products.filter(Q(name__icontains=q) | Q(code__icontains=q))
+        products = products.filter(Q(name__icontains=q) | Q(code__icontains=barcodes.clean(q)))
     if cat == "tanpa":
         products = products.filter(category__isnull=True)
     elif cat.isdigit():
         products = products.filter(category_id=int(cat))
+    if stok == "menipis":
+        products = products.filter(track_stock=True, stock__lte=F("stock_min"))
+    elif stok == "tanpa-barcode":
+        products = products.filter(code="")
     page = Paginator(products, 50).get_page(request.GET.get("hal"))
-    return _render(
+    return allow_camera(_render(
         request,
         "toko/barang.html",
         {
             "page": page,
             "q": q,
             "cat": cat,
+            "stok": stok,
+            "query": urlencode({"stok": stok}) if stok else "",
             "categories": list(store.categories.annotate(n=Count("products"))),
             "total": store.products.count(),
+            "low_stock": store.products.filter(track_stock=True, stock__lte=F("stock_min")).count(),
             "page_title": f"Barang — {store.name}",
         },
-    )
+    ))
+
+
+def _find_by_code(store: Store, raw: str):
+    """Barang dari hasil scan. UPC-A 12 angka & EAN-13 berawalan 0 dianggap sama."""
+    code = barcodes.clean(raw)
+    if not code:
+        return None, code
+    variants = {code}
+    if code.isdigit() and len(code) == 12:
+        variants.add("0" + code)
+    if code.isdigit() and len(code) == 13 and code.startswith("0"):
+        variants.add(code[1:])
+    q = Q()
+    for v in variants:
+        q |= Q(code__iexact=v)
+    return store.products.filter(q).first(), code
+
+
+@require_safe
+@owner_view("barang")
+def barang_cari(request, store: Store):
+    """Hasil scan di halaman Barang: barang sudah ada -> buka; belum -> formulir barang baru dengan barcode terisi."""
+    product, code = _find_by_code(store, request.GET.get("kode", "")[:60])
+    if product:
+        return redirect(_url("toko:barang-ubah", store, product.pk))
+    if not code:
+        return redirect(_url("toko:barang", store))
+    return redirect(_url("toko:barang-baru", store, kode=code))
 
 
 @require_http_methods(["GET", "HEAD", "POST"])
 @owner_view("barang", edit=True)
 def barang_form(request, store: Store, pk: int | None = None):
     product = get_object_or_404(store.products, pk=pk) if pk else None
-    form = ProductForm(request.POST or None, instance=product, store=store)
-    if request.method == "POST" and form.is_valid():
-        form.save()
-        if "lagi" in request.POST:
-            return redirect(_url("toko:barang-baru", store, ok="barang"))
-        return redirect(_url("toko:barang", store, ok="barang"))
-    return _render(
+    if product and request.method == "POST" and request.POST.get("aksi") == "stok":
+        stock_form = StockForm(request.POST)
+        if stock_form.is_valid():
+            stock_form.apply(product)
+            log.info("Toko #%s: stok barang #%s diubah pemilik.", store.pk, product.pk)
+            return redirect(_url("toko:barang-ubah", store, product.pk, ok="stok"))
+        form = ProductForm(instance=product, store=store)
+    else:
+        stock_form = StockForm()
+        initial = {}
+        if not product and request.method == "GET":
+            initial["code"] = barcodes.clean(request.GET.get("kode", "")[:60])
+            initial["track_stock"] = store.products.filter(track_stock=True).exists()
+        form = ProductForm(request.POST or None, instance=product, store=store, initial=initial)
+        if request.method == "POST" and form.is_valid():
+            saved = form.save()
+            if "lagi" in request.POST:
+                return redirect(_url("toko:barang-baru", store, ok="barang"))
+            if "scan" in request.POST:
+                return redirect(_url("toko:barang", store, ok="barang", scan=1))
+            if not product and saved.track_stock:
+                return redirect(_url("toko:barang-ubah", store, saved.pk, ok="barang"))
+            return redirect(_url("toko:barang", store, ok="barang"))
+    errors = form.errors or stock_form.errors
+    return allow_camera(_render(
         request,
         "toko/barang_form.html",
-        {"form": form, "product": product, "page_title": "Ubah barang" if product else "Tambah barang"},
-        status=400 if form.errors else 200,
+        {
+            "form": form,
+            "stock_form": stock_form,
+            "product": product,
+            "moves": product.stock_moves.select_related("sale")[:20] if product else [],
+            "barcode_svg": barcodes.svg(product.code) if product and product.code else "",
+            "page_title": "Ubah barang" if product else "Tambah barang",
+        },
+        status=400 if errors else 200,
+    ))
+
+
+@require_safe
+@owner_view("barang")
+def barang_label(request, store: Store):
+    """Label barcode untuk dicetak & ditempel (A4, dari browser). ?id=1&id=2&n=2"""
+    ids = [int(v) for v in request.GET.getlist("id") if v.isdigit()][:200]
+    try:
+        copies = max(1, min(50, int(request.GET.get("n") or 1)))
+    except ValueError:
+        copies = 1
+    products = store.products.filter(pk__in=ids).order_by("name") if ids else store.products.none()
+    labels, skipped = [], []
+    for p in products:
+        svg = barcodes.svg(p.code) if p.code else ""
+        if svg:
+            labels.extend([{"product": p, "svg": svg}] * copies)
+        else:
+            skipped.append(p)
+    return render(
+        request,
+        "toko/barang_label.html",
+        {"store": store, "labels": labels, "skipped": skipped, "copies": copies, "ids": ids,
+         "back_url": _url("toko:barang", store)},
     )
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+@owner_view("barang", edit=True)
+def barang_impor(request, store: Store):
+    result, errors, problem = None, [], ""
+    if request.method == "POST":
+        upload = request.FILES.get("file")
+        if not upload:
+            problem = "Pilih file CSV dulu."
+        elif not upload.name.lower().endswith((".csv", ".txt")):
+            problem = "File harus berformat CSV. Di Excel: Simpan Sebagai -> CSV (pemisah titik koma)."
+        else:
+            try:
+                rows, errors = importer.parse(upload)
+                if not errors:
+                    result = importer.apply(store, rows)
+                    log.info("Toko #%s: impor barang (%s baru, %s diubah).", store.pk, result.created, result.updated)
+            except importer.ImportError_ as exc:
+                problem = str(exc)
+    return _render(
+        request,
+        "toko/barang_impor.html",
+        {"result": result, "errors": errors[:30], "more_errors": max(0, len(errors) - 30), "problem": problem,
+         "page_title": "Impor barang"},
+        status=400 if (errors or problem) else 200,
+    )
+
+
+@require_safe
+@owner_view("barang")
+def barang_ekspor(request, store: Store):
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    if request.GET.get("contoh"):
+        response["Content-Disposition"] = 'attachment; filename="contoh-impor-barang.csv"'
+        response.write("\ufeff" + importer.SAMPLE)
+        return response
+    response["Content-Disposition"] = f'attachment; filename="{store.subdomain}-barang-{timezone.localdate():%Y%m%d}.csv"'
+    importer.export(store, response)
+    return response
 
 
 @require_POST

@@ -1,21 +1,39 @@
 {% extends "toko/base.html" %}
+{% load static %}
+{% block head_extra %}{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/scanner.css' %}">
+<script src="{% static 'js/ean-decoder.js' %}" defer></script>
+<script src="{% static 'js/scanner.js' %}" defer></script>
+<script src="{% static 'js/toko-barang.js' %}" defer></script>
+{% endblock %}
 {% block toko %}
-<section class="akun-card glass akun-narrow" aria-labelledby="form-title">
+<div class="toko-cols">
+<section class="akun-card glass" aria-labelledby="form-title">
   <h2 id="form-title">{% icon "box" %} {{ page_title }}</h2>
   {% if not store.can_edit %}<p class="alert" role="note">{% icon "lock" %}<span>Toko sedang terkunci. Data hanya bisa dilihat.</span></p>{% endif %}
   <form method="post" class="akun-form" novalidate>
     {% csrf_token %}
     {% if form.non_field_errors %}<div class="alert alert-error" role="alert">{% icon "alert" %}<div>{{ form.non_field_errors }}</div></div>{% endif %}
+    {{ form.code.as_field_group }}
+    <div class="barcode-tools">
+      <button class="btn btn-sm btn-ghost" type="button" data-barcode-scan hidden>{% icon "scan" %}<span>Scan barcode dengan kamera</span></button>
+    </div>
+    {% if form.auto_barcode %}{{ form.auto_barcode.as_field_group }}{% endif %}
     {{ form.name.as_field_group }}
     {{ form.price.as_field_group }}
     {{ form.category.as_field_group }}
     <p class="field-help"><a href="{% url 'toko:kategori' store.subdomain %}">Buat atau ubah kategori</a></p>
-    {{ form.code.as_field_group }}
     {{ form.is_active.as_field_group }}
+    {{ form.track_stock.as_field_group }}
+    {% if form.initial_stock %}{{ form.initial_stock.as_field_group }}{% endif %}
+    {{ form.stock_min.as_field_group }}
     {% if store.can_edit %}
       <div class="akun-actions">
         <button class="btn" type="submit">{% icon "check" %}<span>Simpan</span></button>
-        {% if not product %}<button class="btn btn-ghost" type="submit" name="lagi" value="1">{% icon "plus" %}<span>Simpan &amp; tambah lagi</span></button>{% endif %}
+        {% if not product %}
+          <button class="btn btn-ghost" type="submit" name="lagi" value="1">{% icon "plus" %}<span>Simpan &amp; tambah lagi</span></button>
+          <button class="btn btn-ghost" type="submit" name="scan" value="1" data-needs-camera hidden>{% icon "scan" %}<span>Simpan &amp; scan lagi</span></button>
+        {% endif %}
         <a class="btn btn-ghost" href="{% url 'toko:barang' store.subdomain %}">Batal</a>
       </div>
     {% endif %}
@@ -26,4 +44,47 @@
     </form>
   {% endif %}
 </section>
+
+{% if product %}
+<div class="toko-stack">
+  {% if barcode_svg %}
+    <section class="akun-card glass" aria-labelledby="barcode-title">
+      <h2 id="barcode-title">{% icon "scan" %} Barcode</h2>
+      <div class="barcode-preview">{{ barcode_svg }}</div>
+      <p class="field-help">{% if product.code|slice:":3" == "200" %}Barcode toko: cetak lalu tempel di barang atau rak.{% else %}Bisa dicetak sebagai label harga.{% endif %}</p>
+      <a class="btn btn-sm btn-ghost" href="{% url 'toko:barang-label' store.subdomain %}?id={{ product.pk }}&amp;n=1" target="_blank" rel="noopener">{% icon "printer" %}<span>Cetak label</span></a>
+    </section>
+  {% endif %}
+
+  {% if product.track_stock %}
+    <section class="akun-card glass" aria-labelledby="stok-title">
+      <h2 id="stok-title">{% icon "box" %} Stok: <span class="{% if product.stock_low %}stock-low{% endif %}">{{ product.stock }}</span></h2>
+      {% if product.stock < 0 %}<p class="alert" role="status">{% icon "alert" %}<span>Stok minus: barang terjual lebih banyak dari catatan. Hitung barangnya lalu pilih <b>Hitung ulang</b>.</span></p>
+      {% elif product.stock_low %}<p class="alert" role="status">{% icon "alert" %}<span>Stok menipis. Saatnya belanja lagi.</span></p>{% endif %}
+      {% if store.can_edit %}
+        <form method="post" class="akun-form" novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="aksi" value="stok">
+          {{ stock_form.kind.as_field_group }}
+          {{ stock_form.qty.as_field_group }}
+          {{ stock_form.note.as_field_group }}
+          <div class="akun-actions"><button class="btn btn-sm" type="submit">{% icon "check" %}<span>Simpan stok</span></button></div>
+        </form>
+      {% endif %}
+      {% if moves %}
+        <h3 class="subhead">Riwayat stok</h3>
+        <ul class="mini-list stock-moves" role="list">
+          {% for m in moves %}
+            <li>
+              <span><b>{{ m.get_kind_display }}</b> {% if m.delta > 0 %}+{% endif %}{{ m.delta }} → {{ m.stock_after }}
+                <span class="muted small">{{ m.created_at|date:"j M Y, H:i" }}{% if m.by %} · {{ m.by }}{% endif %}{% if m.sale %} · struk {{ m.sale.number }}{% endif %}{% if m.note %} · {{ m.note }}{% endif %}</span></span>
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </section>
+  {% endif %}
+</div>
+{% endif %}
+</div>
 {% endblock %}

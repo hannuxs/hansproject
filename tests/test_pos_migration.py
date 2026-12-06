@@ -54,6 +54,8 @@ class OutletToStoreMigrationTests(TransactionTestCase):
         SaleItem.objects.create(sale=sale_cabang, product=kopi, name="Kopi", price=5000, qty=1, line_total=5000)
 
         self._migrate([("pos", "0004_rapikan_toko")])
+        # Lanjut ke migrasi terbaru supaya model sekarang (kolom baru di tabel barang dll.) cocok dengan tabelnya.
+        self._migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
         from apps.pos.models import Cashier as NewCashier
         from apps.pos.models import Sale as NewSale
         from apps.pos.models import Store as NewStore

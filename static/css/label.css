@@ -1,0 +1,17 @@
+/* Label barcode (A4). 3 kolom x ±8 baris; kertas stiker A4 biasa bisa dipakai. */
+.label-page { background: #fff; color: #000; }
+.label-tools { display: flex; gap: 10px; justify-content: center; padding: 14px; }
+.label-note { max-width: 70ch; margin: 0 auto 12px; padding: 0 16px; font-size: 0.9rem; }
+.labels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; width: min(190mm, 100%); margin: 0 auto 24px; }
+.label {
+  display: grid; justify-items: center; gap: 1mm; padding: 3mm 2mm; border: 1px dashed #bbb; break-inside: avoid;
+  text-align: center;
+}
+.label-name { margin: 0; font-size: 9pt; font-weight: 700; line-height: 1.2; max-height: 2.4em; overflow: hidden; }
+.label-price { margin: 0; font-size: 11pt; font-weight: 800; }
+.label .barcode-svg { width: 48mm; max-width: 100%; height: auto; }
+@media print {
+  @page { size: A4 portrait; margin: 8mm; }
+  .label-tools, .label-note { display: none; }
+  .labels { width: 100%; }
+}

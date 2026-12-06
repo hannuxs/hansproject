@@ -21,8 +21,17 @@
   var STORE_KEY = "hp-kasir:" + location.host + ":" + (app.getAttribute("data-cashier") || "");
   var MAX_SHOWN = 240;
 
-  var byId = {};
-  data.products.forEach(function (p) { byId[p.id] = p; });
+  // Barcode/kode -> barang. UPC-A (12 angka) dan EAN-13 berawalan 0 dianggap sama (scanner berbeda-beda).
+  function codeKey(code) {
+    var k = String(code || "").replace(/\s+/g, "").toUpperCase();
+    if (/^0\d{12}$/.test(k)) k = k.slice(1);
+    return k;
+  }
+  var byId = {}, byCode = {};
+  data.products.forEach(function (p) {
+    byId[p.id] = p;
+    if (p.k) byCode[codeKey(p.k)] = p;
+  });
 
   function $(sel) { return app.querySelector(sel); }
   function rupiah(n) { return "Rp" + Math.round(n || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, "."); }
@@ -130,6 +139,9 @@
     b.setAttribute("data-id", p.id);
     b.appendChild(el("span", "pos-item-name", p.n));
     b.appendChild(el("span", "pos-item-price", rupiah(p.p)));
+    if (p.s !== undefined) {
+      b.appendChild(el("span", "pos-item-stock" + (p.s <= 0 ? " is-out" : p.s <= 3 ? " is-low" : ""), p.s <= 0 ? "Stok habis" : "Stok " + p.s));
+    }
     var badge = el("span", "pos-item-qty");
     badge.setAttribute("aria-hidden", "true");
     b.appendChild(badge);
@@ -174,7 +186,8 @@
     var badge = b.lastChild;
     badge.textContent = line ? line.qty : "";
     b.classList.toggle("in-cart", !!line);
-    b.setAttribute("aria-label", b.firstChild.textContent + ", " + b.children[1].textContent + (line ? ", di keranjang " + line.qty : ""));
+    b.setAttribute("aria-label", b.firstChild.textContent + ", " + b.children[1].textContent +
+      (b.children.length > 3 ? ", " + b.children[2].textContent : "") + (line ? ", di keranjang " + line.qty : ""));
   }
   // Tanpa id: semua tombol (setelah daftar digambar ulang). Dengan id: hanya tombol barang itu, supaya
   // setiap ketukan tetap ringan di HP murah walau ada ratusan barang.
@@ -201,16 +214,77 @@
     renderGrid();
   });
   ui.search.addEventListener("keydown", function (ev) {
-    // Pemindai barcode biasanya mengetik kode lalu Enter: langsung masukkan ke keranjang.
+    // Scanner barcode USB/Bluetooth mengetik kode lalu Enter: langsung masukkan ke keranjang.
     if (ev.key !== "Enter") return;
     ev.preventDefault();
-    var q = state.query;
-    var exact = data.products.filter(function (p) { return p.k && p.k.toLowerCase() === q; });
-    var list = exact.length ? exact : data.products.filter(matches);
-    if (list.length === 1) {
-      var line = lineOf(list[0].id);
-      setQty(list[0].id, (line ? line.qty : 0) + 1);
+    var raw = ui.search.value.trim();
+    if (!raw) return;
+    var p = byCode[codeKey(raw)];
+    if (!p) {
+      var list = data.products.filter(matches);
+      if (list.length === 1) p = list[0];
+    }
+    if (p) {
+      toast(addProduct(p));
       ui.search.value = ""; state.query = ""; renderGrid();
+    } else if (/^[0-9]{6,}$/.test(raw)) {
+      toast({ ok: false, text: "Barcode " + raw + " belum terdaftar. Pemilik toko bisa menambahkannya di menu Barang." });
+      ui.search.select();
+    }
+  });
+
+  /* ---------- Barcode: kamera, scanner USB, pesan singkat ---------- */
+  var toastEl = $("[data-toast]"), toastTimer = 0;
+  function toast(result) {
+    if (!toastEl || !result) return;
+    toastEl.textContent = result.text;
+    toastEl.classList.toggle("is-bad", !result.ok);
+    toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.hidden = true; }, result.ok ? 2500 : 5000);
+  }
+  function addProduct(p) {
+    var line = lineOf(p.id), qty = (line ? line.qty : 0) + 1;
+    setQty(p.id, qty);
+    var text = p.n + " +1 (jumlah " + qty + ") · " + rupiah(p.p);
+    if (p.s !== undefined && qty > p.s) text += " · stok tercatat " + p.s + ", cek stok";
+    return { ok: true, text: text };
+  }
+  function addByCode(code) {
+    var p = byCode[codeKey(code)];
+    if (!p) return { ok: false, text: "Barcode " + code + " belum terdaftar di toko ini." };
+    return addProduct(p);
+  }
+
+  var scanBtn = $("[data-scan]");
+  if (scanBtn) {
+    if (!window.HPScan) scanBtn.hidden = true;
+    scanBtn.addEventListener("click", function () {
+      if (!window.HPScan) return;
+      window.HPScan.open({
+        title: "Scan barang",
+        continuous: true,
+        onCode: function (code) { var r = addByCode(code); toast(r); return r; },
+        onClose: function () { ui.search.focus(); }
+      });
+    });
+  }
+
+  // Scanner USB/Bluetooth saat kursor TIDAK di kolom isian: huruf datang sangat cepat (< 50 ms) lalu Enter.
+  var wedge = "", wedgeAt = 0;
+  document.addEventListener("keydown", function (ev) {
+    var t = ev.target;
+    if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+    if (document.querySelector("dialog[open]")) return;
+    var now = Date.now();
+    if (now - wedgeAt > 80) wedge = "";
+    wedgeAt = now;
+    if (ev.key === "Enter") {
+      if (wedge.length >= 4) { ev.preventDefault(); toast(addByCode(wedge)); }
+      wedge = "";
+    } else if (ev.key.length === 1) {
+      wedge += ev.key;
     }
   });
 
@@ -345,7 +419,7 @@
       return res.json().catch(function () { return { ok: false, error: "Server sedang bermasalah (" + res.status + "). Coba lagi." }; });
     }).then(function (body) {
       state.sending = false;
-      if (body.ok) { finish(body.sale); return; }
+      if (body.ok) { body.sale.duplicate = body.duplicate; finish(body.sale); return; }
       if (body.login) { window.location.reload(); return; }
       showError(body.error || "Transaksi gagal disimpan. Coba lagi.");
       renderTotals();
@@ -364,13 +438,20 @@
     ui.doneMethod.textContent = sale.method;
     ui.doneChange.textContent = rupiah(sale.change);
     ui.doneReceipt.href = sale.receipt_url + "?cetak=1";
+    // Stok di layar ikut berkurang (angka sebenarnya selalu dari server saat halaman dimuat ulang).
+    var stockChanged = false;
+    if (!sale.duplicate) state.cart.forEach(function (l) {
+      var p = byId[l.id];
+      if (p && p.s !== undefined) { p.s -= l.qty; stockChanged = true; }
+    });
     state.cart = []; state.key = newKey();
     ui.paid.value = ""; ui.discType.value = ""; ui.discValue.value = ""; ui.discValue.hidden = true;
     var cashRadio = app.querySelector("input[name=pos-method][value=tunai]");
     if (cashRadio) cashRadio.checked = true;
     save();
     openCart(false);
-    renderCart(); renderGridBadges();
+    renderCart();
+    if (stockChanged) renderGrid(); else renderGridBadges();
     if (stampForm) stampReset(sale);
     ui.done.showModal();
   }

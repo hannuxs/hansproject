@@ -204,8 +204,8 @@ Satu aplikasi melayani semua toko, di port yang sama (8432). Toko dikenali dari 
 
 | Alamat | Untuk siapa | Isi |
 |---|---|---|
-| `hansproject.app/akun/toko/<nama>/` | **Pemilik toko** (login Google) | Ringkasan, Barang & kategori, Kasir (akun & perangkat yang masuk), Halaman toko (template, warna, barang unggulan, pratinjau, terbitkan), Transaksi (batalkan transaksi), Laporan (unduh CSV/Excel), **Kartu stempel** (pengaturan, QR & poster, kartu pelanggan, koreksi), Pengaturan struk & status toko, Perpanjang |
-| `<nama>.hansproject.app/kasir/` | **Kasir** (nama pengguna + PIN 6 angka buatan pemilik) | Layar kasir, cetak struk, riwayat hari ini, beri stempel / tukar hadiah (`/kasir/stempel/`) |
+| `hansproject.app/akun/toko/<nama>/` | **Pemilik toko** (login Google) | Ringkasan, Barang & kategori (**barcode**: scan kamera, barcode toko otomatis, cetak label, **stok** + riwayat, impor/ekspor Excel/CSV), Kasir (akun & perangkat yang masuk), Halaman toko (template, warna, barang unggulan, pratinjau, terbitkan), Transaksi (batalkan transaksi), Laporan (unduh CSV/Excel), **Kartu stempel** (pengaturan, QR & poster, kartu pelanggan, koreksi), Pengaturan struk & status toko, Perpanjang |
+| `<nama>.hansproject.app/kasir/` | **Kasir** (nama pengguna + PIN 6 angka buatan pemilik) | Layar kasir (tambah barang dengan **scan barcode kamera** atau pemindai USB), cetak struk, riwayat hari ini, beri stempel / tukar hadiah (`/kasir/stempel/`) |
 | `<nama>.hansproject.app/` | Umum | **Halaman toko** yang diterbitkan pemilik (boleh muncul di Google); sebelum terbit: “segera hadir” (tidak diindeks) |
 | `<nama>.hansproject.app/stempel/` | Pembeli toko (dari QR) | Isi nomor HP → lihat jumlah stempel & hadiah. Nomor diingat di browser itu (tidak diindeks) |
 
@@ -225,6 +225,7 @@ Satu aplikasi melayani semua toko, di port yang sama (8432). Toko dikenali dari 
 - Uang disimpan dalam rupiah bulat. Harga & total selalu dihitung ulang di server; tombol Bayar yang terkirim dua kali (internet lambat) tetap tercatat satu transaksi.
 - Struk dicetak dengan fitur cetak bawaan browser (HP maupun komputer), kertas 58 mm atau 80 mm (diatur pemilik toko).
 - Cara bayar di kasir (Tunai/QRIS/Transfer) hanya dicatat, tidak tersambung ke bank.
+- **Toko barang (barcode):** kamera HP/laptop hanya bisa dibuka di **HTTPS** (produksi sudah) atau `localhost`. Pemindai barcode USB/Bluetooth langsung bisa dipakai tanpa pengaturan. Stok bersifat opsional per barang; penjualan tidak pernah ditolak walau stok tercatat habis (stok bisa minus, lalu dibetulkan lewat *Hitung ulang*).
 - Komputer pengembangan: buka toko di `http://<nama>.localhost:8432/kasir/` (Chrome/Edge/Firefox langsung mengenali `*.localhost`).
 
 Rincian rancangan: `docs/06-aplikasi-kasir.md`.

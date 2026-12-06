@@ -1,0 +1,35 @@
+/* Jendela scan barcode (static/js/scanner.js): kasir & halaman barang pemilik. */
+.scan-dialog {
+  width: min(480px, calc(100% - 24px)); max-height: calc(100dvh - 24px); margin: auto; padding: 0; border: 0;
+  background: #120806; color: #fff; overflow: auto; overscroll-behavior: contain;
+}
+.scan-dialog[open] { display: grid; }
+.scan-dialog::backdrop { background: rgba(18, 8, 6, 0.75); }
+.scan-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; }
+.scan-close, .scan-torch, .scan-go {
+  min-height: 40px; padding: 0 14px; border: 1px solid rgba(255, 255, 255, 0.5); background: transparent; color: #fff;
+  font: inherit; font-weight: 700; cursor: pointer;
+}
+.scan-stage { position: relative; aspect-ratio: 4 / 3; background: #000; overflow: hidden; }
+.scan-video { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* Kotak bidik = pita tengah 36% tinggi (sama dengan area yang dibaca pembaca sendiri). */
+.scan-frame {
+  position: absolute; left: 6%; right: 6%; top: 32%; bottom: 32%;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45); border: 2px solid rgba(255, 255, 255, 0.85);
+}
+.scan-laser { position: absolute; left: 4%; right: 4%; top: 50%; height: 2px; background: #ff3b30; box-shadow: 0 0 8px #ff3b30; }
+.scan-torch { position: absolute; right: 10px; bottom: 10px; background: rgba(0, 0, 0, 0.5); }
+.scan-torch[aria-pressed="true"] { background: #ffc21a; color: #120806; }
+.scan-status { margin: 0; padding: 10px 14px 0; font-weight: 600; min-height: 2.6em; }
+.scan-status.is-ok { color: #7ee2a8; }
+.scan-status.is-bad { color: #ffb4a8; }
+.scan-manual { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 10px 14px; }
+.scan-manual input { min-height: 44px; padding: 0 10px; border: 0; font: inherit; min-width: 0; }
+.scan-log { list-style: none; margin: 0; padding: 0 14px 14px; display: grid; gap: 4px; font-size: 0.875rem; }
+.scan-log li { padding: 6px 8px; background: rgba(255, 255, 255, 0.08); }
+.scan-log li.is-ok { border-left: 3px solid #7ee2a8; }
+.scan-log li.is-bad { border-left: 3px solid #ffb4a8; }
+@media (prefers-reduced-motion: no-preference) {
+  .scan-laser { animation: scan-pulse 1.2s ease-in-out infinite alternate; }
+  @keyframes scan-pulse { from { opacity: 0.45; } to { opacity: 1; } }
+}

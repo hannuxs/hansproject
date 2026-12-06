@@ -1,0 +1,41 @@
+{% extends "toko/base.html" %}
+{% block toko %}
+<section class="akun-card glass akun-narrow" aria-labelledby="impor-title">
+  <h2 id="impor-title">{% icon "file" %} Impor barang dari Excel / CSV</h2>
+  {% if result %}
+    <p class="alert alert-success" role="status">{% icon "check" %}<span>Impor selesai: <b>{{ result.created }}</b> barang baru, <b>{{ result.updated }}</b> barang diperbarui.</span></p>
+    <p><a class="btn btn-sm" href="{% url 'toko:barang' store.subdomain %}">Lihat daftar barang</a></p>
+  {% endif %}
+  {% if problem %}<p class="alert alert-error" role="alert">{% icon "alert" %}<span>{{ problem }}</span></p>{% endif %}
+  {% if errors %}
+    <div class="alert alert-error" role="alert">{% icon "alert" %}<div>
+      <p><b>Belum ada yang disimpan.</b> Perbaiki baris berikut, lalu unggah lagi:</p>
+      <ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+      {% if more_errors %}<p>… dan {{ more_errors }} baris lain.</p>{% endif %}
+    </div></div>
+  {% endif %}
+
+  <ol class="steps-list">
+    <li><a href="{% url 'toko:barang-ekspor' store.subdomain %}?contoh=1">Unduh contoh file</a> (atau <a href="{% url 'toko:barang-ekspor' store.subdomain %}">unduh barang yang sudah ada</a> untuk diubah).</li>
+    <li>Isi di Excel / Google Sheets. Kolom: <b>nama</b>, <b>harga</b> (wajib), <b>barcode</b>, <b>kategori</b>, <b>stok</b>, <b>dijual</b> (ya/tidak).</li>
+    <li>Simpan sebagai <b>CSV</b>, lalu unggah di bawah.</li>
+  </ol>
+  <ul class="field-help">
+    <li>Barang yang barcodenya (atau namanya, bila tanpa barcode) sudah ada akan <b>diperbarui</b>; selebihnya ditambahkan.</li>
+    <li>Kolom <b>stok</b> diisi = stok barang itu disetel ke angka tersebut. Kosongkan bila tidak ingin mengubah stok.</li>
+    <li>Kategori yang belum ada dibuat otomatis.</li>
+    <li>Excel suka mengubah barcode panjang menjadi <i>8,88601E+12</i>: format kolom barcode sebagai <b>Teks</b> sebelum mengetik.</li>
+  </ul>
+  {% if store.can_edit %}
+    <form method="post" enctype="multipart/form-data" class="akun-form" novalidate>
+      {% csrf_token %}
+      <div class="field">
+        <label class="field-label" for="impor-file">File CSV (maks. 2 MB, 5.000 barang)</label>
+        <input id="impor-file" type="file" name="file" accept=".csv,text/csv" required>
+      </div>
+      <div class="akun-actions"><button class="btn" type="submit">{% icon "check" %}<span>Impor</span></button>
+        <a class="btn btn-ghost" href="{% url 'toko:barang' store.subdomain %}">Batal</a></div>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}
