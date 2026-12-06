@@ -388,6 +388,9 @@ class Product(models.Model):
         "peringatan stok menipis", default=3, validators=[MaxValueValidator(MAX_QTY)],
         help_text="Barang ditandai \"stok menipis\" bila stok sama atau di bawah angka ini.",
     )
+    # Barang yang sudah punya riwayat (terjual / stok) tidak dihapus, tetapi diarsipkan: tidak tampil di kasir
+    # dan daftar barang, riwayatnya tetap utuh, dan bisa dipulihkan. Barang arsip selalu is_active=False.
+    archived_at = models.DateTimeField("diarsipkan", null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -406,21 +409,78 @@ class Product(models.Model):
     def stock_low(self) -> bool:
         return self.track_stock and self.stock <= self.stock_min
 
+    @property
+    def is_archived(self) -> bool:
+        return self.archived_at is not None
+
+
+class StockCount(models.Model):
+    """Satu kali hitung stok buta: penghitung mengisi jumlah fisik tanpa melihat angka di sistem."""
+
+    SOURCE_RANDOM = "acak"
+    SOURCE_PICK = "pilih"
+    SOURCES = [(SOURCE_RANDOM, "Acak dari aplikasi"), (SOURCE_PICK, "Dipilih pemilik")]
+
+    store = models.ForeignKey(Store, on_delete=models.CASCADE, related_name="stock_counts")
+    source = models.CharField("cara memilih barang", max_length=8, choices=SOURCES, default=SOURCE_PICK)
+    by = models.CharField("dihitung oleh", max_length=40, blank=True)
+    items = models.PositiveIntegerField("barang dihitung", default=0)
+    mismatched = models.PositiveIntegerField("barang selisih", default=0)
+    short_qty = models.PositiveIntegerField("kurang (jumlah)", default=0)
+    short_value = models.PositiveBigIntegerField("kurang (Rp, harga jual)", default=0)
+    over_qty = models.PositiveIntegerField("lebih (jumlah)", default=0)
+    over_value = models.PositiveBigIntegerField("lebih (Rp, harga jual)", default=0)
+    created_at = models.DateTimeField("waktu", auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = "hp_pos_stock_count"
+        ordering = ["-created_at", "-pk"]
+        verbose_name = "hitung stok"
+        verbose_name_plural = "hitung stok"
+
+    def __str__(self) -> str:
+        return f"Hitung stok {self.created_at:%Y-%m-%d %H:%M}"
+
+    @property
+    def matched(self) -> int:
+        return self.items - self.mismatched
+
 
 class StockMove(models.Model):
-    """Riwayat perubahan stok satu barang (terjual, batal, tambah stok, koreksi, impor)."""
+    """Riwayat perubahan stok satu barang. Tidak pernah diubah atau dihapus: koreksi = baris baru beralasan."""
 
     KIND_SALE = "jual"
     KIND_VOID = "batal"
     KIND_IN = "masuk"
+    KIND_RETURN = "retur"
+    KIND_DAMAGED = "rusak"
+    KIND_EXPIRED = "kedaluwarsa"
+    KIND_LOST = "hilang"
+    KIND_PERSONAL = "pribadi"
     KIND_ADJUST = "koreksi"
-    KINDS = [(KIND_SALE, "Terjual"), (KIND_VOID, "Transaksi batal"), (KIND_IN, "Stok masuk"), (KIND_ADJUST, "Koreksi")]
+    KIND_COUNT = "hitung"
+    KINDS = [
+        (KIND_SALE, "Terjual"),
+        (KIND_VOID, "Transaksi batal"),
+        (KIND_IN, "Stok masuk"),
+        (KIND_RETURN, "Retur ke pemasok"),
+        (KIND_DAMAGED, "Rusak"),
+        (KIND_EXPIRED, "Kedaluwarsa"),
+        (KIND_LOST, "Hilang"),
+        (KIND_PERSONAL, "Ambil pribadi"),
+        (KIND_ADJUST, "Koreksi"),
+        (KIND_COUNT, "Hitung stok"),
+    ]
+    # Barang keluar bukan karena dijual: alasannya dipilih, bukan diketik bebas, supaya bisa direkap.
+    OUT_KINDS = [KIND_RETURN, KIND_DAMAGED, KIND_EXPIRED, KIND_LOST, KIND_PERSONAL]
 
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="stock_moves")
-    kind = models.CharField("jenis", max_length=8, choices=KINDS)
+    kind = models.CharField("jenis", max_length=12, choices=KINDS)
     delta = models.IntegerField("perubahan")
     stock_after = models.IntegerField("stok setelahnya")
+    unit_price = models.PositiveIntegerField("harga jual saat itu", default=0)
     sale = models.ForeignKey("Sale", null=True, blank=True, on_delete=models.SET_NULL, related_name="stock_moves")
+    count = models.ForeignKey(StockCount, null=True, blank=True, on_delete=models.SET_NULL, related_name="moves")
     note = models.CharField("catatan", max_length=120, blank=True)
     by = models.CharField("oleh", max_length=40, blank=True)
     created_at = models.DateTimeField("waktu", auto_now_add=True, db_index=True)
@@ -433,6 +493,14 @@ class StockMove(models.Model):
 
     def __str__(self) -> str:
         return f"{self.get_kind_display()} {self.delta:+d}"
+
+    @property
+    def stock_before(self) -> int:
+        return self.stock_after - self.delta
+
+    @property
+    def value(self) -> int:
+        return self.delta * self.unit_price
 
 
 class Sale(models.Model):

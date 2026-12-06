@@ -1,0 +1,107 @@
+{% extends "toko/base.html" %}
+{% load static %}
+{% block head_extra %}{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/scanner.css' %}">
+<script src="{% static 'js/ean-decoder.js' %}" defer></script>
+<script src="{% static 'js/scanner.js' %}" defer></script>
+<script src="{% static 'js/toko-hitung.js' %}" defer></script>
+{% endblock %}
+{% block toko %}
+{% if products %}
+<section class="akun-card glass" aria-labelledby="hitung-title">
+  <div class="card-head">
+    <h2 id="hitung-title">{% icon "list" %} Hitung stok ({{ products|length }} barang)</h2>
+    <div class="head-actions">
+      <button class="btn btn-sm btn-ghost" type="button" data-count-scan hidden>{% icon "scan" %}<span>Scan barang</span></button>
+    </div>
+  </div>
+  <ol class="steps-list">
+    <li>Hitung barang yang <b>benar-benar ada</b> di rak, etalase, dan gudang. Angka di aplikasi sengaja disembunyikan.</li>
+    <li>Isi jumlahnya. Bisa juga <b>scan setiap barang</b> (kamera atau pemindai USB): satu scan = tambah 1.</li>
+    <li>Barang yang tidak sempat dihitung biarkan kosong. Hitung saat toko sepi supaya penjualan tidak ikut mengubah angka.</li>
+  </ol>
+  <p class="count-toast" data-toast role="status" aria-live="polite" hidden></p>
+  {% if problem %}<p class="alert alert-error" role="alert">{% icon "alert" %}<span>{{ problem }}</span></p>{% endif %}
+  {% if has_errors %}<p class="alert alert-error" role="alert">{% icon "alert" %}<span>Ada jumlah yang belum benar. Periksa kolom bertanda merah.</span></p>{% endif %}
+  <form method="post" class="count-form" novalidate data-count-form>
+    {% csrf_token %}
+    <div class="table-wrap">
+      <table class="data-table count-table">
+        <thead><tr><th scope="col">Barang</th><th scope="col" class="num">Jumlah dihitung</th></tr></thead>
+        <tbody>
+          {% for row in products %}
+            <tr>
+              <td>
+                <label for="n{{ row.p.pk }}"><b>{{ row.p.name }}</b></label>
+                <br><span class="muted small">{% if row.p.code %}<span class="mono-sm">{{ row.p.code }}</span> · {% endif %}{{ row.p.category.name|default:"Tanpa kategori" }}{% if not row.p.track_stock %} · <i>mulai dihitung stoknya</i>{% endif %}</span>
+                {% if row.error %}<br><span class="errorlist">{{ row.error }}</span>{% endif %}
+              </td>
+              <td class="num">
+                <input id="n{{ row.p.pk }}" class="count-input{% if row.error %} is-invalid{% endif %}" type="text" inputmode="numeric" autocomplete="off" name="n{{ row.p.pk }}" value="{{ row.value }}" maxlength="9" data-code="{{ row.p.code }}" data-name="{{ row.p.name }}"{% if row.error %} aria-invalid="true"{% endif %}>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="akun-actions">
+      <button class="btn" type="submit">{% icon "check" %}<span>Simpan hasil hitung</span></button>
+      <a class="btn btn-ghost" href="{% url 'toko:barang-hitung' store.subdomain %}">Batal</a>
+    </div>
+  </form>
+</section>
+{% else %}
+<section class="akun-card glass" aria-labelledby="hitung-title">
+  <h2 id="hitung-title">{% icon "list" %} Hitung stok</h2>
+  <p>Catatan stok di aplikasi hanya benar bila sesekali dicocokkan dengan barang di rak. Saat menghitung di sini, <b>angka di aplikasi disembunyikan</b>: yang menghitung hanya mengisi apa yang ia lihat, lalu aplikasi menunjukkan selisihnya.</p>
+  <p class="field-help">Lebih ampuh menghitung <b>sedikit barang acak setiap hari</b> daripada semua barang sebulan sekali: tidak ada yang tahu barang mana yang akan dihitung besok.</p>
+  {% if empty %}<p class="alert" role="status">{% icon "alert" %}<span>Belum ada barang yang dihitung stoknya. Hitung per kategori atau centang barang di daftar barang untuk mulai.</span></p>{% endif %}
+  {% if problem %}<p class="alert alert-error" role="alert">{% icon "alert" %}<span>{{ problem }}</span></p>{% endif %}
+
+  <div class="count-start">
+    <form method="get" class="count-option">
+      <h3 class="subhead">Acak dari aplikasi</h3>
+      <p class="field-help">Barang mahal dan yang lama tidak dihitung lebih sering terpilih. {{ tracked }} barang dihitung stoknya.</p>
+      <div class="field">
+        <label class="field-label" for="acak">Jumlah barang</label>
+        <select id="acak" name="acak">{% for n in sizes %}<option value="{{ n }}"{% if n == 10 %} selected{% endif %}>{{ n }} barang</option>{% endfor %}</select>
+      </div>
+      <button class="btn btn-sm" type="submit">{% icon "list" %}<span>Mulai hitung</span></button>
+    </form>
+    <form method="get" class="count-option">
+      <h3 class="subhead">Per kategori</h3>
+      <p class="field-help">Semua barang yang dijual di satu kategori (maks. 200). Barang yang belum dihitung stoknya akan mulai dihitung.</p>
+      <div class="field">
+        <label class="field-label" for="kategori">Kategori</label>
+        <select id="kategori" name="kategori">{% for c in categories %}<option value="{{ c.pk }}">{{ c.name }}</option>{% empty %}<option value="">Belum ada kategori</option>{% endfor %}</select>
+      </div>
+      <button class="btn btn-sm btn-ghost" type="submit"{% if not categories %} disabled{% endif %}>{% icon "list" %}<span>Mulai hitung</span></button>
+    </form>
+  </div>
+  <p class="field-help">Atau centang barang di <a href="{% url 'toko:barang' store.subdomain %}">daftar barang</a>, lalu tekan <b>Hitung stok yang dicentang</b>.</p>
+</section>
+
+<section class="akun-card glass" aria-labelledby="riwayat-title">
+  <h2 id="riwayat-title">{% icon "clock" %} Riwayat hitung stok</h2>
+  {% if history %}
+    <div class="table-wrap scroll-hint-x">
+      <table class="data-table">
+        <thead><tr><th scope="col">Waktu</th><th scope="col">Cara</th><th scope="col" class="num">Barang</th><th scope="col" class="num">Selisih</th><th scope="col" class="num">Kurang</th><th scope="col" class="num">Lebih</th></tr></thead>
+        <tbody>
+          {% for c in history %}
+            <tr>
+              <td class="nowrap"><a href="{% url 'toko:barang-hitung-hasil' store.subdomain c.pk %}">{{ c.created_at|date:"j M Y, H:i" }}</a></td>
+              <td class="muted">{{ c.get_source_display }}</td>
+              <td class="num">{{ c.items }}</td>
+              <td class="num">{% if c.mismatched %}<span class="stock-low">{{ c.mismatched }}</span>{% else %}<span class="muted">cocok</span>{% endif %}</td>
+              <td class="num">{% if c.short_qty %}{{ c.short_qty }} · {{ c.short_value|rupiah }}{% else %}–{% endif %}</td>
+              <td class="num">{% if c.over_qty %}{{ c.over_qty }} · {{ c.over_value|rupiah }}{% else %}–{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}<p class="empty">Belum pernah hitung stok.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

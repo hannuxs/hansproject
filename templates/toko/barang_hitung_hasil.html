@@ -1,0 +1,45 @@
+{% extends "toko/base.html" %}
+{% block toko %}
+<section class="akun-card glass" aria-labelledby="hasil-title">
+  <div class="card-head">
+    <h2 id="hasil-title">{% icon "list" %} Hasil hitung stok</h2>
+    <div class="head-actions">
+      <a class="btn btn-sm btn-ghost" href="{% url 'toko:barang-hitung' store.subdomain %}">{% icon "list" %}<span>Hitung lagi</span></a>
+    </div>
+  </div>
+  <p class="muted small">{{ sc.created_at|date:"l, j F Y, H:i" }} · {{ sc.get_source_display }}{% if sc.by %} · oleh {{ sc.by }}{% endif %}</p>
+
+  <div class="toko-stats">
+    <div class="stat"><span>Barang dihitung</span><b>{{ sc.items }}</b></div>
+    <div class="stat"><span>Cocok</span><b>{{ sc.matched }}</b></div>
+    <div class="stat"><span>Kurang dari catatan</span><b>{% if sc.short_qty %}{{ sc.short_qty }} · {{ sc.short_value|rupiah }}{% else %}0{% endif %}</b></div>
+    <div class="stat"><span>Lebih dari catatan</span><b>{% if sc.over_qty %}{{ sc.over_qty }} · {{ sc.over_value|rupiah }}{% else %}0{% endif %}</b></div>
+  </div>
+  {% if sc.mismatched %}
+    <p class="alert" role="status">{% icon "alert" %}<span>Stok di aplikasi sudah disamakan dengan hasil hitung. <b>Selisih belum tentu dicuri</b>: sering karena stok masuk/rusak yang lupa dicatat, salah scan barang yang mirip, atau barang terjual tetapi tidak diinput. Cari tahu penyebabnya dulu; bila barang yang sama selisih berulang kali, hitung ulang oleh orang lain.</span></p>
+  {% else %}
+    <p class="alert alert-success" role="status">{% icon "check" %}<span>Semua barang yang dihitung cocok dengan catatan.</span></p>
+  {% endif %}
+
+  <div class="table-wrap scroll-hint-x">
+    <table class="data-table">
+      <thead><tr><th scope="col">Barang</th><th scope="col" class="num">Tercatat</th><th scope="col" class="num">Dihitung</th><th scope="col" class="num">Selisih</th><th scope="col" class="num">Nilai (harga jual)</th></tr></thead>
+      <tbody>
+        {% for m in moves %}
+          <tr>
+            <td><a href="{% url 'toko:barang-ubah' store.subdomain m.product_id %}"><b>{{ m.product.name }}</b></a>{% if m.product.code %}<br><span class="muted small mono-sm">{{ m.product.code }}</span>{% endif %}</td>
+            {% if m.started %}
+              <td class="num muted">–</td><td class="num">{{ m.stock_after }}</td><td class="num muted" colspan="2">mulai dihitung stoknya</td>
+            {% else %}
+              <td class="num">{{ m.stock_before }}</td>
+              <td class="num">{{ m.stock_after }}</td>
+              <td class="num">{% if m.delta %}<span class="{% if m.delta < 0 %}stock-low{% endif %}">{% if m.delta > 0 %}+{% endif %}{{ m.delta }}</span>{% else %}<span class="muted">cocok</span>{% endif %}</td>
+              <td class="num">{% if m.delta %}{{ m.value_text }}{% else %}–{% endif %}</td>
+            {% endif %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

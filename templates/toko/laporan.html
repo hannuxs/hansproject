@@ -56,4 +56,38 @@
     {% else %}<p class="empty">Belum ada penjualan.</p>{% endif %}
   </section>
 </div>
+
+{% if stock_report.rows or stock_report.counts %}
+<section class="akun-card glass" aria-labelledby="stok-lap-title">
+  <div class="card-head">
+    <h2 id="stok-lap-title">{% icon "box" %} Barang keluar selain penjualan</h2>
+    <div class="head-actions">
+      <a class="btn btn-sm btn-ghost" href="{% url 'toko:laporan-unduh' store.subdomain %}?{% if query %}{{ query }}&amp;{% endif %}jenis=stok">{% icon "file" %}<span>Unduh riwayat stok</span></a>
+    </div>
+  </div>
+  <p class="field-help">Tinjau setiap minggu. Nilai dihitung dengan harga jual saat dicatat.</p>
+  {% if stock_report.rows %}
+    <div class="table-wrap">
+      <table class="data-table stock-report">
+        <thead><tr><th scope="col">Alasan</th><th scope="col" class="num">Jumlah</th><th scope="col" class="num">Nilai</th></tr></thead>
+        <tbody>
+          {% for r in stock_report.rows %}
+            <tr>
+              <td>{{ r.label }}</td>
+              <td class="num">{% if r.gain %}bertambah {% endif %}{{ r.qty }}</td>
+              <td class="num">{% if r.gain %}+{% endif %}{{ r.value|rupiah }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+  {% if stock_report.counts %}
+    <p class="stock-report-note">Hitung stok: <b>{{ stock_report.counts }} kali</b>.
+      {% if stock_report.short_qty or stock_report.over_qty %}Kurang dari catatan <b>{{ stock_report.short_qty }}</b> ({{ stock_report.short_value|rupiah }}), lebih <b>{{ stock_report.over_qty }}</b> ({{ stock_report.over_value|rupiah }}).
+      {% else %}Semua cocok.{% endif %}
+      <a href="{% url 'toko:barang-hitung' store.subdomain %}">Lihat riwayat hitung stok</a></p>
+  {% endif %}
+</section>
+{% endif %}
 {% endblock %}

@@ -195,6 +195,8 @@ class ProductForm(forms.ModelForm):
             "autocomplete": "off", "spellcheck": "false", "autocapitalize": "characters", "data-barcode-input": "",
         })
         self.fields["stock_min"].required = False
+        if self.instance.pk and self.instance.is_archived:
+            del self.fields["is_active"]  # barang arsip selalu tidak dijual; pulihkan lewat tombol Pulihkan
         if self.instance.pk:
             del self.fields["initial_stock"]
             if self.instance.code:
@@ -211,7 +213,10 @@ class ProductForm(forms.ModelForm):
         code = barcodes.clean(self.cleaned_data["code"])
         if barcodes.is_gtin(code) and not barcodes.gtin_valid(code):
             raise ValidationError("Barcode ini tidak sah (angka terakhirnya tidak cocok). Scan ulang atau periksa ketikan.")
-        if code and self.store.products.filter(code__iexact=code).exclude(pk=self.instance.pk).exists():
+        other = self.store.products.filter(code__iexact=code).exclude(pk=self.instance.pk).first() if code else None
+        if other and other.is_archived:
+            raise ValidationError(f"Barcode / kode ini milik barang yang diarsipkan ({other.name}). Pulihkan barang itu.")
+        if other:
             raise ValidationError("Barcode / kode ini sudah dipakai barang lain.")
         return code
 
@@ -239,27 +244,59 @@ class ProductForm(forms.ModelForm):
 
 
 class StockForm(forms.Form):
-    """Stok masuk (belanja/kiriman), keluar (rusak/hilang/dipakai), atau hitung ulang (stok opname)."""
+    """Perubahan stok di luar penjualan. Alasan dipilih (bisa direkap), bukan diketik bebas.
 
-    KINDS = [("masuk", "Stok masuk (+)"), ("keluar", "Stok keluar / rusak (−)"), ("hitung", "Hitung ulang (stok sebenarnya)")]
-    kind = forms.ChoiceField(label="Jenis", choices=KINDS, initial="masuk", widget=forms.RadioSelect)
+    Menghitung stok fisik TIDAK di sini (formulir ini menampilkan angka sistem), tetapi di halaman
+    Hitung stok yang menyembunyikan angkanya.
+    """
+
+    KINDS = [
+        ("Tambah", [(StockMove.KIND_IN, "Stok masuk (belanja / kiriman)")]),
+        ("Kurangi", [
+            (StockMove.KIND_DAMAGED, "Rusak"),
+            (StockMove.KIND_EXPIRED, "Kedaluwarsa"),
+            (StockMove.KIND_LOST, "Hilang"),
+            (StockMove.KIND_PERSONAL, "Ambil pribadi (pemilik, keluarga, karyawan)"),
+            (StockMove.KIND_RETURN, "Retur ke pemasok"),
+        ]),
+        ("Lainnya", [(StockMove.KIND_ADJUST, "Koreksi ke angka tertentu (wajib alasan)")]),
+    ]
+    kind = forms.ChoiceField(label="Jenis", choices=KINDS, initial=StockMove.KIND_IN)
     qty = forms.IntegerField(label="Jumlah", min_value=0, max_value=MAX_QTY * 100)
-    note = forms.CharField(label="Catatan (opsional)", max_length=120, required=False,
-                           widget=forms.TextInput(attrs={"placeholder": "Contoh: kiriman dari agen"}))
+    note = forms.CharField(label="Catatan", max_length=120, required=False,
+                           help_text="Contoh: kiriman dari agen, kemasan sobek, dibawa pulang untuk dapur.",
+                           widget=forms.TextInput(attrs={"autocomplete": "off"}))
 
     def clean(self):
         cleaned = super().clean()
-        if cleaned.get("kind") in ("masuk", "keluar") and not cleaned.get("qty"):
+        kind = cleaned.get("kind")
+        if kind and kind != StockMove.KIND_ADJUST and not cleaned.get("qty"):
             self.add_error("qty", "Isi jumlahnya.")
+        if kind == StockMove.KIND_ADJUST and len(clean_text(cleaned.get("note") or "")) < 3:
+            self.add_error("note", "Tulis alasan koreksi (mis. salah input stok awal).")
         return cleaned
 
     def apply(self, product: Product) -> Product:
         kind, qty, note = self.cleaned_data["kind"], self.cleaned_data["qty"], clean_text(self.cleaned_data["note"])
-        if kind == "hitung":
-            return services.adjust_stock(product, set_to=qty, note=note or "Hitung ulang stok")
-        if kind == "keluar":
-            return services.adjust_stock(product, delta=-qty, kind=StockMove.KIND_ADJUST, note=note or "Stok keluar")
+        if kind == StockMove.KIND_ADJUST:
+            return services.adjust_stock(product, set_to=qty, note=note)
+        if kind in StockMove.OUT_KINDS:
+            return services.adjust_stock(product, delta=-qty, kind=kind, note=note)
         return services.adjust_stock(product, delta=qty, note=note)
+
+
+def parse_counts(data, products) -> tuple[dict[int, int], dict[int, str]]:
+    """Isian hitung stok ``n<pk>`` -> {pk: jumlah}. Kosong = tidak dihitung (dilewati)."""
+    counts, errors = {}, {}
+    for p in products:
+        raw = re.sub(r"[\s.]", "", str(data.get(f"n{p.pk}", "")))[:9]
+        if raw == "":
+            continue
+        if not raw.isdigit() or int(raw) > MAX_QTY * 100:
+            errors[p.pk] = "Isi angka 0 atau lebih."
+        else:
+            counts[p.pk] = int(raw)
+    return counts, errors
 
 
 class NewStoreForm(forms.Form):

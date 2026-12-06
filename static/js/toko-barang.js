@@ -61,7 +61,8 @@
     labelForm.addEventListener("submit", function (ev) {
       if (!labelForm.querySelector("input[name=id]:checked")) {
         ev.preventDefault();
-        window.alert("Centang dulu barang yang ingin dicetak labelnya.");
+        var counting = ev.submitter && ev.submitter.hasAttribute("data-count-submit");
+        window.alert(counting ? "Centang dulu barang yang ingin dihitung stoknya." : "Centang dulu barang yang ingin dicetak labelnya.");
       }
     });
   }

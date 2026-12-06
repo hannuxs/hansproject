@@ -143,12 +143,17 @@ class OwnerBarcodeTests(SeededTestCase):
         url = self.url("barang-ubah", p.pk)
         self.assertRedirects(self.client.post(url, {"aksi": "stok", "kind": "masuk", "qty": "10", "note": "kiriman agen"}),
                              url + "?ok=stok")
-        self.client.post(url, {"aksi": "stok", "kind": "keluar", "qty": "1"})
-        self.client.post(url, {"aksi": "stok", "kind": "hitung", "qty": "20"})
+        self.client.post(url, {"aksi": "stok", "kind": "rusak", "qty": "1"})
+        self.client.post(url, {"aksi": "stok", "kind": "pribadi", "qty": "2", "note": "dibawa pulang"})
+        # Koreksi ke angka tertentu wajib beralasan.
+        self.assertEqual(self.client.post(url, {"aksi": "stok", "kind": "koreksi", "qty": "20"}).status_code, 400)
+        self.client.post(url, {"aksi": "stok", "kind": "koreksi", "qty": "20", "note": "salah input stok awal"})
         p.refresh_from_db()
         self.assertEqual(p.stock, 20)
-        self.assertEqual(list(p.stock_moves.values_list("kind", "delta")), [("koreksi", 9), ("koreksi", -1), ("masuk", 10)])
+        self.assertEqual(list(p.stock_moves.values_list("kind", "delta", "unit_price")),
+                         [("koreksi", 11, 3500), ("pribadi", -2, 3500), ("rusak", -1, 3500), ("masuk", 10, 3500)])
         self.assertEqual(self.client.post(url, {"aksi": "stok", "kind": "masuk", "qty": ""}).status_code, 400)
+        self.assertEqual(self.client.post(url, {"aksi": "stok", "kind": "hitung", "qty": "5"}).status_code, 400)
 
     def test_labels(self):
         a = Product.objects.create(store=self.store, name="Mie", price=3500, code=EAN)

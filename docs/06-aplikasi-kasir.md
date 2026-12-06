@@ -47,7 +47,8 @@ hansproject.app/...            → URL utama (config/urls.py): situs, /akun/, /a
 | `Cashier` | **1 per toko** (OneToOne), nama pengguna, hash PIN, aktif, hitungan salah PIN, kunci sementara. Boleh punya banyak sesi (perangkat) |
 | `CashierSession` | sesi kasir (hash token), 7 hari diperpanjang otomatis |
 | `Category`, `Product` | kategori; barang (nama, barcode/kode opsional unik per toko, harga rupiah bulat, dijual/tidak, **hitung stok** ya/tidak, stok, batas stok menipis) |
-| `StockMove` | riwayat stok per barang: jenis (terjual / transaksi batal / stok masuk / koreksi), perubahan, stok sesudahnya, struk terkait, catatan, oleh siapa |
+| `StockMove` | riwayat stok per barang, **tidak pernah diubah/dihapus**: jenis (terjual, transaksi batal, stok masuk, retur ke pemasok, rusak, kedaluwarsa, hilang, ambil pribadi, koreksi, hitung stok), perubahan, stok sesudahnya, harga jual saat itu, struk / hitung stok terkait, catatan, oleh siapa |
+| `StockCount` | satu kali hitung stok buta: cara memilih barang (acak/dipilih), jumlah barang, barang selisih, kurang & lebih (jumlah dan Rp harga jual) |
 | `Sale`, `SaleItem` | transaksi (nomor urut per toko `00001`, kode unik dari layar kasir, subtotal, diskon Rp/%, total, dibayar, kembalian, cara bayar, status selesai/batal + alasan); salinan nama & harga barang |
 | `StampProgram`, `StampCard`, `StampEvent` | kartu stempel: pengaturan per toko (aktif, jumlah stempel untuk 1 hadiah 2–30, hadiah, ketentuan, batas per nomor per hari); kartu per nomor HP (stempel sekarang, total, hadiah ditukar); riwayat (stempel / tukar hadiah / koreksi, tertaut ke struk) |
 
@@ -107,6 +108,28 @@ Migrasi `pos 0002–0004` memindahkan data lama: setiap toko lama mendapat langg
   `="…"` agar angka 0 di depan tidak hilang di Excel, dan bisa langsung diimpor ulang.
 - Belum: barang timbangan (jumlah desimal), barcode berharga/berat (awalan 02/2x dengan harga), Code 128 di pembaca
   cadangan (hanya EAN/UPC; `BarcodeDetector` membaca lebih banyak jenis). Tes di `tests/test_pos_barcode.py`.
+
+## Kontrol stok anti-curang, tahap 1 (6 Desember 2026)
+
+Dari riset *Sistem Stok & Anti-Curang untuk UMKM* (prinsip: catatan tidak pernah dihapus, yang menghitung tidak
+melihat jawabannya, acak & mendadak, aturan berlaku juga untuk pemilik):
+
+- **Arsip, bukan hapus**: barang yang sudah pernah terjual atau punya riwayat stok tidak bisa dihapus; tombolnya menjadi
+  *Arsipkan* (`Product.archived_at`, selalu `is_active=False`). Barang arsip hilang dari kasir & daftar barang
+  (lihat di *Tampilkan → Diarsipkan*), riwayatnya utuh, barcodenya tetap terpakai, dan bisa **dipulihkan**.
+  Impor CSV menolak barcode milik barang arsip; ekspor melewatinya. Barang tanpa riwayat tetap dihapus biasa.
+- **Alasan stok keluar baku**: rusak, kedaluwarsa, hilang, **ambil pribadi** (pemilik, keluarga, karyawan), retur ke
+  pemasok. *Koreksi ke angka tertentu* wajib alasan. Setiap baris menyimpan harga jual saat itu, jadi nilainya bisa direkap.
+- **Hitung stok buta** (`/barang/hitung/`): daftar barang **tanpa angka sistem**; isi jumlah fisik (atau scan setiap
+  barang = +1, kamera/pemindai USB). Barang dipilih **acak oleh aplikasi** (5/10/20; acak berbobot: barang mahal dan
+  yang lama tidak dihitung lebih sering muncul), per kategori, atau dicentang di daftar barang. Hasil: tercatat vs
+  dihitung, selisih jumlah & Rp, catatan bahwa selisih belum tentu pencurian. Stok disamakan dengan hasil hitung
+  (tercatat sebagai jenis *Hitung stok*, termasuk yang cocok sebagai bukti pernah dihitung). Barang yang belum
+  dihitung stoknya mulai dihitung dari angka ini. Form stok di halaman barang tidak lagi punya "hitung ulang".
+- **Laporan**: bagian *Barang keluar selain penjualan* per alasan (jumlah & nilai) + ringkasan hitung stok pada periode
+  itu; **Unduh riwayat stok** (CSV). Halaman Barang mengingatkan kapan terakhir hitung stok + tautan *Hitung 10 barang acak*.
+- Tes: `tests/test_pos_stok.py`. Tahap berikutnya (butuh keputusan): akun per karyawan, persetujuan diskon, tutup
+  shift dengan setoran buta, hitung stok oleh kasir, laporan pengecualian mingguan.
 
 ## Fase berikutnya (belum dikerjakan)
 

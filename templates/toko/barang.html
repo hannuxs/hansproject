@@ -14,11 +14,16 @@
       <a class="btn btn-sm btn-ghost" href="{% url 'toko:kategori' store.subdomain %}">{% icon "tag" %}<span>Kategori</span></a>
       {% if store.can_edit %}
         <button class="btn btn-sm btn-ghost" type="button" data-scan-open="{% url 'toko:barang-cari' store.subdomain %}"{% if request.GET.scan %} data-scan-auto{% endif %} hidden>{% icon "scan" %}<span>Scan barcode</span></button>
+        <a class="btn btn-sm btn-ghost" href="{% url 'toko:barang-hitung' store.subdomain %}">{% icon "list" %}<span>Hitung stok</span></a>
         <a class="btn btn-sm" href="{% url 'toko:barang-baru' store.subdomain %}">{% icon "plus" %}<span>Tambah barang</span></a>
       {% endif %}
     </div>
   </div>
   {% if store.can_edit %}<p class="field-help">Toko barang? Tekan <b>Scan barcode</b>: barang yang sudah terdaftar langsung terbuka, barcode baru langsung jadi formulir barang baru. Punya banyak barang? <a href="{% url 'toko:barang-impor' store.subdomain %}">Impor dari Excel/CSV</a>.</p>{% endif %}
+  {% if tracked and store.can_edit %}
+    <p class="field-help count-nudge">{% icon "list" %}<span>{% if last_count %}Hitung stok terakhir {{ last_count.created_at|timesince }} lalu ({{ last_count.items }} barang{% if last_count.mismatched %}, <a href="{% url 'toko:barang-hitung-hasil' store.subdomain last_count.pk %}">{{ last_count.mismatched }} selisih</a>{% else %}, semua cocok{% endif %}).{% else %}Stok di aplikasi hanya benar bila sesekali dicocokkan dengan barang di rak.{% endif %}
+      <a href="{% url 'toko:barang-hitung' store.subdomain %}?acak=10">Hitung 10 barang acak sekarang</a> (± 5 menit).</span></p>
+  {% endif %}
   {% if low_stock %}
     <p class="alert" role="status">{% icon "alert" %}<span><b>{{ low_stock }} barang</b> stoknya menipis. <a href="?stok=menipis">Lihat</a></span></p>
   {% endif %}
@@ -39,6 +44,7 @@
         <option value="">Semua barang</option>
         <option value="menipis"{% if stok == "menipis" %} selected{% endif %}>Stok menipis</option>
         <option value="tanpa-barcode"{% if stok == "tanpa-barcode" %} selected{% endif %}>Belum ada barcode</option>
+        <option value="arsip"{% if stok == "arsip" %} selected{% endif %}>Diarsipkan</option>
       </select>
     </div>
     <button class="btn btn-sm" type="submit">{% icon "list" %}<span>Tampilkan</span></button>
@@ -56,7 +62,7 @@
             {% for p in page.object_list %}
               <tr{% if not p.is_active %} class="row-off"{% endif %}>
                 <td class="check-col"><input type="checkbox" name="id" value="{{ p.pk }}" aria-label="Pilih {{ p.name }}"></td>
-                <td><a href="{% url 'toko:barang-ubah' store.subdomain p.pk %}"><b>{{ p.name }}</b></a>{% if p.code %}<br><span class="muted small mono-sm">{{ p.code }}</span>{% endif %}</td>
+                <td><a href="{% url 'toko:barang-ubah' store.subdomain p.pk %}"><b>{{ p.name }}</b></a>{% if p.is_archived %} <span class="muted small">(diarsipkan {{ p.archived_at|date:"j M Y" }})</span>{% endif %}{% if p.code %}<br><span class="muted small mono-sm">{{ p.code }}</span>{% endif %}</td>
                 <td class="muted">{{ p.category.name|default:"–" }}</td>
                 <td class="num">{{ p.price|rupiah }}</td>
                 <td class="num">{% if p.track_stock %}<span class="{% if p.stock_low %}stock-low{% endif %}">{{ p.stock }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
@@ -70,9 +76,12 @@
         <label for="label-n">Cetak label barcode untuk barang yang dicentang,</label>
         <input id="label-n" type="number" name="n" value="1" min="1" max="50" inputmode="numeric"> <span>lembar per barang</span>
         <button class="btn btn-sm btn-ghost" type="submit">{% icon "printer" %}<span>Cetak label</span></button>
+        {% if store.can_edit and stok != "arsip" %}<button class="btn btn-sm btn-ghost" type="submit" formaction="{% url 'toko:barang-hitung' store.subdomain %}" formtarget="_self" data-count-submit>{% icon "list" %}<span>Hitung stok yang dicentang</span></button>{% endif %}
       </div>
     </form>
     {% include "toko/_pager.html" %}
+  {% elif stok == "arsip" %}
+    <p class="empty">Tidak ada barang yang diarsipkan.</p>
   {% elif q or cat or stok %}
     <p class="empty">Tidak ada barang yang cocok.</p>
   {% else %}

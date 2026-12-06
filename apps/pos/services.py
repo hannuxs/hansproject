@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import logging
 import re
+import secrets
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Exists, F, OuterRef, Sum
+from django.db.models import BigIntegerField, Count, Exists, F, Max, OuterRef, Q, Sum
+from django.db.models.functions import Cast
 from django.utils import timezone
 
 from .models import (
@@ -24,6 +26,7 @@ from .models import (
     Product,
     Sale,
     SaleItem,
+    StockCount,
     StockMove,
     Store,
     Subscription,
@@ -35,6 +38,8 @@ log = logging.getLogger("hans")
 MAX_ITEMS_PER_SALE = 200
 MAX_PRODUCTS_PER_STORE = 5000
 MAX_CATEGORIES_PER_STORE = 100
+MAX_COUNT_ITEMS = 200  # barang per sekali hitung stok
+START_COUNT_NOTE = "Mulai hitung stok"
 CLIENT_KEY_RE = re.compile(r"^[A-Za-z0-9-]{8,40}$")
 
 
@@ -350,12 +355,12 @@ def _move_stock(changes: list[tuple[Product, int]], kind: str, *, sale: Sale | N
         Product.objects.filter(pk=product.pk).update(stock=F("stock") + delta)
         after = Product.objects.filter(pk=product.pk).values_list("stock", flat=True).first()
         StockMove.objects.create(product=product, kind=kind, delta=delta, stock_after=after or 0, sale=sale,
-                                 by=by[:40], note=note[:120])
+                                 unit_price=product.price, by=by[:40], note=note[:120])
 
 
 def adjust_stock(product: Product, *, delta: int = 0, set_to: int | None = None, kind: str = StockMove.KIND_IN,
                  note: str = "", by: str = "pemilik") -> Product:
-    """Stok masuk (+), keluar/rusak (-), atau koreksi ke angka tertentu (hasil hitung fisik)."""
+    """Stok masuk (+), keluar dengan alasan (-), atau koreksi ke angka tertentu."""
     with transaction.atomic():
         current = Product.objects.select_for_update().values_list("stock", flat=True).get(pk=product.pk)
         if set_to is not None:
@@ -365,6 +370,142 @@ def adjust_stock(product: Product, *, delta: int = 0, set_to: int | None = None,
             _move_stock([(product, delta)], kind, by=by, note=note)
     product.refresh_from_db(fields=["stock"])
     return product
+
+
+# ---------------------------------------------------------------------------
+# Arsip barang: catatan tidak pernah dihapus
+# ---------------------------------------------------------------------------
+def product_has_history(product: Product) -> bool:
+    return product.stock_moves.exists() or SaleItem.objects.filter(product=product).exists()
+
+
+def remove_product(product: Product) -> str:
+    """Hapus barang. Barang yang sudah pernah terjual / punya riwayat stok diarsipkan, bukan dihapus,
+    supaya jejaknya tidak hilang. Hasil: "arsip" atau "hapus"."""
+    if product_has_history(product):
+        product.archived_at = timezone.now()
+        product.is_active = False
+        product.save(update_fields=["archived_at", "is_active", "updated_at"])
+        return "arsip"
+    product.delete()
+    return "hapus"
+
+
+def restore_product(product: Product) -> None:
+    product.archived_at = None
+    product.is_active = True
+    product.save(update_fields=["archived_at", "is_active", "updated_at"])
+
+
+# ---------------------------------------------------------------------------
+# Hitung stok buta (penghitung tidak melihat angka sistem) + pilihan acak
+# ---------------------------------------------------------------------------
+def countable_products(store: Store):
+    return store.products.filter(is_active=True, archived_at__isnull=True)
+
+
+def pick_for_count(store: Store, n: int, now: datetime | None = None) -> list[int]:
+    """Pilih ``n`` barang (yang dihitung stoknya) secara acak untuk dihitung hari ini.
+
+    Acak berbobot (Efraimidis-Spirakis): barang mahal dan yang lama/belum pernah dihitung lebih
+    sering terpilih, tetapi setiap barang tetap mungkin muncul, jadi tidak bisa ditebak & disiapkan.
+    """
+    now = now or timezone.now()
+    rows = (
+        countable_products(store).filter(track_stock=True)
+        .annotate(last=Max("stock_moves__created_at", filter=Q(stock_moves__kind=StockMove.KIND_COUNT)))
+        .values_list("pk", "price", "last")
+    )
+    rng = secrets.SystemRandom()
+    keyed = []
+    for pk, price, last in rows:
+        weight = (price + 1000) ** 0.5
+        if last is None:
+            weight *= 3
+        else:
+            days = (now - last).total_seconds() / 86400
+            weight *= 0.1 if days < 3 else 1 + min(days, 30) / 10
+        keyed.append((rng.random() ** (1 / weight), pk))
+    keyed.sort(reverse=True)
+    return [pk for _, pk in keyed[:n]]
+
+
+def record_count(store: Store, counts: dict[int, int], *, source: str = StockCount.SOURCE_PICK,
+                 by: str = "pemilik") -> StockCount:
+    """Simpan hasil hitung fisik. Stok disetel ke hasil hitung; selisihnya tercatat (jumlah & nilai).
+
+    Barang yang belum "hitung stok" mulai dihitung dari angka ini (tidak dianggap selisih).
+    Angka sistem dibaca saat disimpan, jadi penjualan selama menghitung bisa ikut menjadi selisih:
+    hitung saat toko sepi.
+    """
+    with transaction.atomic():
+        products = list(
+            countable_products(store).select_for_update().filter(pk__in=list(counts)[:MAX_COUNT_ITEMS]).order_by("pk")
+        )
+        sc = StockCount.objects.create(store=store, source=source, by=by[:40])
+        for p in products:
+            counted = counts[p.pk]
+            started = not p.track_stock
+            before = p.stock if p.track_stock else 0
+            delta = counted - p.stock
+            p.stock, p.track_stock = counted, True
+            p.save(update_fields=["stock", "track_stock", "updated_at"])
+            StockMove.objects.create(product=p, kind=StockMove.KIND_COUNT, delta=delta, stock_after=counted,
+                                     unit_price=p.price, count=sc, by=by[:40],
+                                     note=START_COUNT_NOTE if started else "")
+            sc.items += 1
+            diff = 0 if started else counted - before
+            if diff:
+                sc.mismatched += 1
+            if diff < 0:
+                sc.short_qty += -diff
+                sc.short_value += -diff * p.price
+            elif diff > 0:
+                sc.over_qty += diff
+                sc.over_value += diff * p.price
+        sc.save()
+    return sc
+
+
+@dataclass
+class StockReport:
+    rows: list = field(default_factory=list)  # [{"kind", "label", "gain", "qty", "value"}] barang keluar bukan dijual
+    counts: int = 0
+    short_qty: int = 0
+    short_value: int = 0
+    over_qty: int = 0
+    over_value: int = 0
+
+
+
+def stock_moves_in_range(store: Store, start: date, end: date):
+    lo, hi = _bounds(start, end)
+    return StockMove.objects.filter(product__store=store, created_at__gte=lo, created_at__lt=hi)
+
+
+def build_stock_report(store: Store, start: date, end: date) -> StockReport:
+    """Rekap barang keluar selain penjualan (per alasan) + hasil hitung stok, untuk tinjauan pemilik."""
+    report = StockReport()
+    labels = dict(StockMove.KINDS)
+    moves = stock_moves_in_range(store, start, end)
+    sums = (
+        moves.filter(kind__in=[*StockMove.OUT_KINDS, StockMove.KIND_ADJUST])
+        .values("kind").annotate(qty=Sum("delta"), value=Sum(F("delta") * Cast("unit_price", BigIntegerField())))
+    )
+    order = {k: i for i, k in enumerate([*StockMove.OUT_KINDS, StockMove.KIND_ADJUST])}
+    for row in sorted(sums, key=lambda r: order[r["kind"]]):
+        if row["qty"]:
+            # Jumlah keluar positif; "gain" = justru bertambah (mis. koreksi ke atas).
+            report.rows.append({"kind": row["kind"], "label": labels[row["kind"]], "gain": row["qty"] > 0,
+                                "qty": abs(row["qty"]), "value": abs(row["value"] or 0)})
+    lo, hi = _bounds(start, end)
+    counts = StockCount.objects.filter(store=store, created_at__gte=lo, created_at__lt=hi)
+    totals = counts.aggregate(n=Count("id"), sq=Sum("short_qty"), sv=Sum("short_value"),
+                              oq=Sum("over_qty"), ov=Sum("over_value"))
+    report.counts = totals["n"] or 0
+    report.short_qty, report.short_value = totals["sq"] or 0, totals["sv"] or 0
+    report.over_qty, report.over_value = totals["oq"] or 0, totals["ov"] or 0
+    return report
 
 
 def void_sale(sale: Sale, reason: str) -> None:

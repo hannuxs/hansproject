@@ -152,7 +152,13 @@ def apply(store: Store, rows: list[Row]) -> Result:
     by_code = {p.code.upper(): p for p in products if p.code}
     by_name = {}
     for p in products:
-        by_name.setdefault(p.name.lower(), p)
+        if not p.is_archived:
+            by_name.setdefault(p.name.lower(), p)
+    archived = [f"{r.code} ({by_code[r.code.upper()].name})" for r in rows
+                if r.code and r.code.upper() in by_code and by_code[r.code.upper()].is_archived]
+    if archived:
+        raise ImportError_("Barcode berikut milik barang yang diarsipkan: " + ", ".join(archived[:10])
+                           + ". Pulihkan barangnya dulu (Barang → Tampilkan: Diarsipkan), atau hapus barisnya dari file.")
     categories = {c.name.lower(): c for c in store.categories.all()}
     new_count = sum(1 for r in rows if not _match(r, by_code, by_name))
     if store.products.count() + new_count > services.MAX_PRODUCTS_PER_STORE:
@@ -202,7 +208,7 @@ def export(store: Store, out) -> None:
     out.write("﻿")  # supaya Excel membaca huruf dengan benar
     writer = csv.writer(out, delimiter=";")
     writer.writerow(HEADERS)
-    for p in store.products.select_related("category").order_by("name"):
+    for p in store.products.filter(archived_at__isnull=True).select_related("category").order_by("name"):
         writer.writerow([
             # Barcode angka ditulis ="..." supaya Excel tidak mengubahnya jadi 8,88601E+12 / membuang angka 0 di depan.
             _csv_safe(p.name), f'="{p.code}"' if p.code.isdigit() else _csv_safe(p.code), p.price, _csv_safe(p.category.name if p.category else ""),

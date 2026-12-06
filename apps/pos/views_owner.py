@@ -46,16 +46,20 @@ from .forms import (
     StampProgramForm,
     StockForm,
     StorePageForm,
+    parse_counts,
     StoreSettingsForm,
     VoidForm,
 )
-from .models import CashierSession, StampEvent, StampProgram, Store, StorePage, Subscription
+from .models import CashierSession, StampEvent, StampProgram, StockCount, StockMove, Store, StorePage, Subscription
 
 log = logging.getLogger("hans")
 
 NOTICES = {
     "barang": "Barang tersimpan.",
     "barang-hapus": "Barang dihapus.",
+    "barang-arsip": "Barang diarsipkan karena sudah punya riwayat penjualan/stok: tidak tampil di kasir, riwayatnya tetap utuh. "
+                    "Lihat di Tampilkan → Diarsipkan.",
+    "barang-pulih": "Barang dipulihkan dan dijual lagi.",
     "stok": "Stok tersimpan.",
     "kategori": "Kategori tersimpan.",
     "kategori-hapus": "Kategori dihapus. Barang di dalamnya sekarang tanpa kategori.",
@@ -218,10 +222,11 @@ def ringkasan(request, store: Store):
 @require_safe
 @owner_view("barang")
 def barang(request, store: Store):
-    products = store.products.select_related("category")
+    stok = request.GET.get("stok", "")
+    live = store.products.filter(archived_at__isnull=True)
+    products = (store.products.filter(archived_at__isnull=False) if stok == "arsip" else live).select_related("category")
     q = request.GET.get("q", "").strip()[:60]
     cat = request.GET.get("kategori", "")
-    stok = request.GET.get("stok", "")
     if q:
         products = products.filter(Q(name__icontains=q) | Q(code__icontains=barcodes.clean(q)))
     if cat == "tanpa":
@@ -242,9 +247,11 @@ def barang(request, store: Store):
             "cat": cat,
             "stok": stok,
             "query": urlencode({"stok": stok}) if stok else "",
-            "categories": list(store.categories.annotate(n=Count("products"))),
-            "total": store.products.count(),
-            "low_stock": store.products.filter(track_stock=True, stock__lte=F("stock_min")).count(),
+            "categories": list(store.categories.annotate(n=Count("products", filter=Q(products__archived_at__isnull=True)))),
+            "total": live.count(),
+            "low_stock": live.filter(track_stock=True, stock__lte=F("stock_min")).count(),
+            "tracked": live.filter(track_stock=True).exists(),
+            "last_count": store.stock_counts.first(),
             "page_title": f"Barang — {store.name}",
         },
     ))
@@ -313,7 +320,8 @@ def barang_form(request, store: Store, pk: int | None = None):
             "form": form,
             "stock_form": stock_form,
             "product": product,
-            "moves": product.stock_moves.select_related("sale")[:20] if product else [],
+            "moves": product.stock_moves.select_related("sale", "count")[:20] if product else [],
+            "has_history": bool(product) and services.product_has_history(product),
             "barcode_svg": barcodes.svg(product.code) if product and product.code else "",
             "page_title": "Ubah barang" if product else "Tambah barang",
         },
@@ -389,8 +397,86 @@ def barang_ekspor(request, store: Store):
 @require_POST
 @owner_view("barang", edit=True)
 def barang_hapus(request, store: Store, pk: int):
-    get_object_or_404(store.products, pk=pk).delete()
+    product = get_object_or_404(store.products, pk=pk)
+    result = services.remove_product(product)
+    if result == "arsip":
+        log.info("Toko #%s: barang #%s diarsipkan.", store.pk, pk)
+        return redirect(_url("toko:barang-ubah", store, pk, ok="barang-arsip"))
     return redirect(_url("toko:barang", store, ok="barang-hapus"))
+
+
+@require_POST
+@owner_view("barang", edit=True)
+def barang_pulihkan(request, store: Store, pk: int):
+    product = get_object_or_404(store.products, pk=pk, archived_at__isnull=False)
+    services.restore_product(product)
+    return redirect(_url("toko:barang-ubah", store, pk, ok="barang-pulih"))
+
+
+COUNT_SIZES = (5, 10, 20)
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+@owner_view("barang", edit=True)
+def barang_hitung(request, store: Store):
+    """Hitung stok buta: daftar barang TANPA angka sistem; isi jumlah fisik, lalu lihat selisihnya.
+
+    Barang dipilih acak oleh aplikasi (?acak=10), per kategori (?kategori=3), atau dicentang di daftar barang (?id=..).
+    """
+    source = StockCount.SOURCE_RANDOM if request.GET.get("sumber") == "acak" else StockCount.SOURCE_PICK
+    if request.method != "POST":
+        size = request.GET.get("acak", "")
+        if size.isdigit() and int(size) in COUNT_SIZES:
+            ids = services.pick_for_count(store, int(size))
+            if not ids:
+                return redirect(_url("toko:barang-hitung", store, kosong=1))
+            return redirect(_url("toko:barang-hitung", store) + "?" + urlencode([("sumber", "acak"), *[("id", i) for i in ids]]))
+        cat = request.GET.get("kategori", "")
+        if cat.isdigit():
+            ids = list(services.countable_products(store).filter(category_id=int(cat))
+                       .values_list("pk", flat=True)[:services.MAX_COUNT_ITEMS])
+            if ids:
+                return redirect(_url("toko:barang-hitung", store) + "?" + urlencode([("id", i) for i in ids]))
+    ids = [int(v) for v in request.GET.getlist("id") if v.isdigit()][:services.MAX_COUNT_ITEMS]
+    products = list(services.countable_products(store).filter(pk__in=ids).select_related("category")
+                    .order_by("category__order", "category__name", "name")) if ids else []
+    errors, problem = {}, ""
+    if request.method == "POST" and products:
+        counts, errors = parse_counts(request.POST, products)
+        if not errors and not counts:
+            problem = "Belum ada jumlah yang diisi. Kosongkan hanya barang yang memang tidak dihitung."
+        if not errors and counts:
+            sc = services.record_count(store, counts, source=source, by="pemilik")
+            log.info("Toko #%s: hitung stok #%s (%s barang, %s selisih).", store.pk, sc.pk, sc.items, sc.mismatched)
+            return redirect(_url("toko:barang-hitung-hasil", store, sc.pk))
+    context = {
+        "products": [{"p": p, "value": request.POST.get(f"n{p.pk}", ""), "error": errors.get(p.pk)} for p in products],
+        "has_errors": bool(errors),
+        "problem": problem,
+        "sizes": COUNT_SIZES,
+        "empty": bool(request.GET.get("kosong")),
+        "categories": store.categories.all(),
+        "history": store.stock_counts.all()[:10],
+        "tracked": services.countable_products(store).filter(track_stock=True).count(),
+        "page_title": "Hitung stok",
+    }
+    if request.method == "POST" and not products:
+        problem = "Daftar barang kosong. Pilih barang lagi."
+        context["problem"] = problem
+    return allow_camera(_render(request, "toko/barang_hitung.html", context,
+                                status=400 if (errors or problem) else 200))
+
+
+@require_safe
+@owner_view("barang")
+def barang_hitung_hasil(request, store: Store, pk: int):
+    sc = get_object_or_404(store.stock_counts, pk=pk)
+    moves = list(sc.moves.select_related("product").order_by("delta", "product__name"))
+    for m in moves:
+        m.started = m.note == services.START_COUNT_NOTE
+        m.value_text = ("+" if m.value > 0 else "−") + rupiah(abs(m.value))
+    return _render(request, "toko/barang_hitung_hasil.html",
+                   {"sc": sc, "moves": moves, "page_title": "Hasil hitung stok"})
 
 
 @require_http_methods(["GET", "HEAD", "POST"])
@@ -522,12 +608,14 @@ def transaksi_struk(request, store: Store, pk: int):
 def laporan(request, store: Store):
     period, start, end = services.parse_range(request.GET)
     report = services.build_report(store, start, end)
+    stock_report = services.build_stock_report(store, start, end)
     peak = max((d["total"] for d in report.by_day), default=0)
     return _render(
         request,
         "toko/laporan.html",
         {
             "report": report,
+            "stock_report": stock_report,
             "peak": peak,
             **_filter_context(period, start, end),
             "page_title": "Laporan penjualan",
@@ -546,13 +634,24 @@ def _csv_safe(value) -> str:
 def laporan_unduh(request, store: Store):
     period, start, end = services.parse_range(request.GET)
     sales = services.sales_in_range(store, start, end).order_by("created_at")
-    kind = "barang" if request.GET.get("jenis") == "barang" else "transaksi"
+    kind = request.GET.get("jenis") if request.GET.get("jenis") in ("barang", "stok") else "transaksi"
     response = HttpResponse(content_type="text/csv; charset=utf-8")
     filename = f"{store.subdomain}-{kind}-{start:%Y%m%d}-{end:%Y%m%d}.csv"
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     response.write("﻿")  # supaya Excel membaca huruf dengan benar
     writer = csv.writer(response, delimiter=";")
-    if kind == "barang":
+    if kind == "stok":
+        writer.writerow(["Waktu", "Barang", "Barcode", "Jenis", "Perubahan", "Stok sebelum", "Stok sesudah",
+                         "Harga jual", "Nilai (Rp)", "Nomor struk", "Catatan", "Oleh"])
+        moves = services.stock_moves_in_range(store, start, end).select_related("product", "sale").order_by("created_at", "pk")
+        for m in moves:
+            writer.writerow([
+                timezone.localtime(m.created_at).strftime("%Y-%m-%d %H:%M"), _csv_safe(m.product.name),
+                f'="{m.product.code}"' if m.product.code.isdigit() else _csv_safe(m.product.code),
+                m.get_kind_display(), m.delta, m.stock_before, m.stock_after, m.unit_price, m.value,
+                m.sale.number if m.sale else "", _csv_safe(m.note), _csv_safe(m.by),
+            ])
+    elif kind == "barang":
         writer.writerow(["Nomor struk", "Waktu", "Barang", "Jumlah", "Harga", "Total", "Status"])
         for sale in sales.prefetch_related("items"):
             for item in sale.items.all():

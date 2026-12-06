@@ -11,6 +11,12 @@
 <section class="akun-card glass" aria-labelledby="form-title">
   <h2 id="form-title">{% icon "box" %} {{ page_title }}</h2>
   {% if not store.can_edit %}<p class="alert" role="note">{% icon "lock" %}<span>Toko sedang terkunci. Data hanya bisa dilihat.</span></p>{% endif %}
+  {% if product.is_archived %}
+    <div class="alert" role="note">{% icon "lock" %}<div>
+      <p>Barang ini <b>diarsipkan</b> sejak {{ product.archived_at|date:"j M Y" }}: tidak tampil di kasir dan daftar barang. Riwayat penjualan &amp; stoknya tetap tersimpan.</p>
+      {% if store.can_edit %}<form method="post" action="{% url 'toko:barang-pulihkan' store.subdomain product.pk %}">{% csrf_token %}<button class="btn btn-sm" type="submit">{% icon "check" %}<span>Pulihkan &amp; jual lagi</span></button></form>{% endif %}
+    </div></div>
+  {% endif %}
   <form method="post" class="akun-form" novalidate>
     {% csrf_token %}
     {% if form.non_field_errors %}<div class="alert alert-error" role="alert">{% icon "alert" %}<div>{{ form.non_field_errors }}</div></div>{% endif %}
@@ -23,7 +29,7 @@
     {{ form.price.as_field_group }}
     {{ form.category.as_field_group }}
     <p class="field-help"><a href="{% url 'toko:kategori' store.subdomain %}">Buat atau ubah kategori</a></p>
-    {{ form.is_active.as_field_group }}
+    {% if form.is_active %}{{ form.is_active.as_field_group }}{% endif %}
     {{ form.track_stock.as_field_group }}
     {% if form.initial_stock %}{{ form.initial_stock.as_field_group }}{% endif %}
     {{ form.stock_min.as_field_group }}
@@ -38,10 +44,17 @@
       </div>
     {% endif %}
   </form>
-  {% if product and store.can_edit %}
-    <form method="post" action="{% url 'toko:barang-hapus' store.subdomain product.pk %}" class="cancel-form" data-confirm="Hapus barang {{ product.name }}? Transaksi lama tetap tersimpan.">
-      {% csrf_token %}<button class="link-btn danger" type="submit">Hapus barang ini</button>
-    </form>
+  {% if product and store.can_edit and not product.is_archived %}
+    {% if has_history %}
+      <form method="post" action="{% url 'toko:barang-hapus' store.subdomain product.pk %}" class="cancel-form" data-confirm="Arsipkan {{ product.name }}? Barang tidak tampil di kasir lagi, riwayatnya tetap tersimpan, dan bisa dipulihkan.">
+        {% csrf_token %}<button class="link-btn danger" type="submit">Arsipkan barang ini</button>
+      </form>
+      <p class="field-help center">Barang yang sudah pernah terjual atau punya riwayat stok tidak dihapus, tetapi diarsipkan.</p>
+    {% else %}
+      <form method="post" action="{% url 'toko:barang-hapus' store.subdomain product.pk %}" class="cancel-form" data-confirm="Hapus barang {{ product.name }}?">
+        {% csrf_token %}<button class="link-btn danger" type="submit">Hapus barang ini</button>
+      </form>
+    {% endif %}
   {% endif %}
 </section>
 
@@ -59,9 +72,10 @@
   {% if product.track_stock %}
     <section class="akun-card glass" aria-labelledby="stok-title">
       <h2 id="stok-title">{% icon "box" %} Stok: <span class="{% if product.stock_low %}stock-low{% endif %}">{{ product.stock }}</span></h2>
-      {% if product.stock < 0 %}<p class="alert" role="status">{% icon "alert" %}<span>Stok minus: barang terjual lebih banyak dari catatan. Hitung barangnya lalu pilih <b>Hitung ulang</b>.</span></p>
+      {% if product.stock < 0 %}<p class="alert" role="status">{% icon "alert" %}<span>Stok minus: barang terjual lebih banyak dari catatan. Mungkin ada stok masuk yang belum dicatat. <a href="{% url 'toko:barang-hitung' store.subdomain %}?id={{ product.pk }}">Hitung barangnya</a>.</span></p>
       {% elif product.stock_low %}<p class="alert" role="status">{% icon "alert" %}<span>Stok menipis. Saatnya belanja lagi.</span></p>{% endif %}
-      {% if store.can_edit %}
+      {% if store.can_edit and not product.is_archived %}
+        <p class="field-help">Menghitung barang di rak? Pakai <a href="{% url 'toko:barang-hitung' store.subdomain %}?id={{ product.pk }}">Hitung stok</a>: angka di aplikasi disembunyikan supaya hasil hitungnya jujur.</p>
         <form method="post" class="akun-form" novalidate>
           {% csrf_token %}
           <input type="hidden" name="aksi" value="stok">
@@ -77,7 +91,7 @@
           {% for m in moves %}
             <li>
               <span><b>{{ m.get_kind_display }}</b> {% if m.delta > 0 %}+{% endif %}{{ m.delta }} → {{ m.stock_after }}
-                <span class="muted small">{{ m.created_at|date:"j M Y, H:i" }}{% if m.by %} · {{ m.by }}{% endif %}{% if m.sale %} · struk {{ m.sale.number }}{% endif %}{% if m.note %} · {{ m.note }}{% endif %}</span></span>
+                <span class="muted small">{{ m.created_at|date:"j M Y, H:i" }}{% if m.by %} · {{ m.by }}{% endif %}{% if m.sale %} · struk {{ m.sale.number }}{% endif %}{% if m.count %} · <a href="{% url 'toko:barang-hitung-hasil' store.subdomain m.count_id %}">{% if m.delta %}tercatat {{ m.stock_before }}, dihitung {{ m.stock_after }}{% else %}cocok{% endif %}</a>{% endif %}{% if m.note %} · {{ m.note }}{% endif %}</span></span>
             </li>
           {% endfor %}
         </ul>
