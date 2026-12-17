@@ -1,0 +1,12 @@
+{% extends "faskes/nakes/base.html" %}
+{% block title %}Sedang dinonaktifkan — {{ faskes.nama }}{% endblock %}
+{% block body %}
+<main class="n-center">
+  <div class="n-card glass">
+    <span class="n-logo n-logo-off" aria-hidden="true">{% icon "lock" %}</span>
+    <h1 class="n-title">Web nakes sedang dinonaktifkan</h1>
+    <p class="n-lead">Web nakes {{ faskes.nama }} sedang tidak bisa dipakai. Data tetap tersimpan.</p>
+    <p class="n-note">Hubungi pengelola puskesmas Anda.</p>
+  </div>
+</main>
+{% endblock %}

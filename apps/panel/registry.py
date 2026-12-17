@@ -22,6 +22,8 @@ from apps.content.models import (
     Testimonial,
 )
 
+from apps.faskes.forms import FaskesAdminForm
+from apps.faskes.models import Faskes
 from apps.members.models import Member, Order, Refund
 from apps.pos.forms import StoreAdminForm
 from apps.pos.models import Store
@@ -291,7 +293,8 @@ MEMBERS = Section(
     description=(
         "Akun yang masuk dengan Google. Menghapus pelanggan (misalnya atas permintaannya) juga menghapus "
         "pertanyaan, pesanan yang belum dibayar, dan TOKO beserta seluruh transaksinya. Pesanan yang sudah dibayar "
-        "beserta bukti bayarnya tetap disimpan 10 tahun untuk catatan pajak, lalu dihapus otomatis."
+        "beserta bukti bayarnya tetap disimpan 10 tahun untuk catatan pajak, lalu dihapus otomatis. Pengelola "
+        "puskesmas tidak bisa dihapus sebelum puskesmasnya dipindah ke pengelola lain."
     ),
     columns=[
         Column("display_name", "Nama"),
@@ -358,9 +361,34 @@ WILAYAH = Section(
     queryset=lambda: Wilayah.objects.select_related("owner").order_by("active_until", "pk"),
 )
 
+FASKES = Section(
+    key="puskesmas",
+    model=Faskes,
+    form_class=FaskesAdminForm,
+    title="Puskesmas · Robot CKG",
+    singular="puskesmas",
+    icon="building",
+    description=(
+        "Satu puskesmas = satu alamat web nakes (<alamat>.hansproject.app) dengan satu pengelola. Pengelola "
+        "membuat akun nakes sendiri di hansproject.app/akun/faskes/. Data pasien TIDAK ditampilkan di panel. "
+        "Puskesmas tidak bisa dihapus; matikan \"aktif\" untuk mengunci web nakes. Web nakes baru bisa dibuka "
+        "bila FASKES_AKTIF=true di .env."
+    ),
+    columns=[
+        Column("nama", "Puskesmas"),
+        Column("host", "Alamat web nakes", "muted"),
+        Column("pengelola.display_name", "Pengelola", "muted"),
+        Column("aktif", "Aktif", "bool"),
+    ],
+    can_delete=False,
+    orderable=False,
+    nav_group="Layanan",
+    queryset=lambda: Faskes.objects.select_related("pengelola").order_by("nama", "pk"),
+)
+
 SECTIONS = [
     PACKAGES, ADDONS, INCLUDED, COMPARISON, FAQ, TESTIMONIALS, LEGAL,
-    ORDERS, REFUNDS, STORES, WILAYAH, CHATS, ANNOUNCEMENTS, MEMBERS, SETTINGS,
+    ORDERS, REFUNDS, STORES, WILAYAH, FASKES, CHATS, ANNOUNCEMENTS, MEMBERS, SETTINGS,
 ]
 
 

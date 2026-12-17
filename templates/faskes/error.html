@@ -1,0 +1,12 @@
+{% extends "faskes/nakes/base.html" %}
+{% block title %}{{ error_title }}{% endblock %}
+{% block body %}
+<main class="n-center">
+  <div class="n-card glass">
+    <p class="n-code text-gradient">{{ error_code }}</p>
+    <h1 class="n-title">{{ error_title }}</h1>
+    <p class="n-lead">{{ error_text }}</p>
+    <a class="btn btn-block" href="/">Ke halaman awal</a>
+  </div>
+</main>
+{% endblock %}

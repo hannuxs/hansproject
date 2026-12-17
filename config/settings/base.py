@@ -72,6 +72,7 @@ INSTALLED_APPS = [
     "apps.members",
     "apps.pos",
     "apps.sim",
+    "apps.faskes",
     "apps.panel",
 ]
 
@@ -80,6 +81,8 @@ MIDDLEWARE = [
     "apps.pos.middleware.TlsAskMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    # <puskesmas>.hansproject.app memakai URL nakes. Harus SEBELUM StoreHostMiddleware.
+    "apps.faskes.middleware.FaskesHostMiddleware",
     # <toko>.hansproject.app memakai URL khusus toko (hanya /kasir/).
     "apps.pos.middleware.StoreHostMiddleware",
     "apps.core.middleware.SecurityHeadersMiddleware",
@@ -202,6 +205,13 @@ MEMBER_COOKIE_SECURE = False  # produksi: True
 # ".STORE_BASE_DOMAIN" di setiap file setelan.
 # ---------------------------------------------------------------------------
 STORE_BASE_DOMAIN = env_str("STORE_BASE_DOMAIN", "hansproject.app").strip(". ").lower()
+
+# ---------------------------------------------------------------------------
+# Puskesmas (robot pengisi CKG): web nakes di <puskesmas>.STORE_BASE_DOMAIN dan halaman
+# pengelola di /akun/faskes/. Bawaan MATI: subdomain puskesmas dan halaman pengelola
+# tidak ada sampai FASKES_AKTIF=true di .env. Aturan modul: lihat AGENTS.md.
+# ---------------------------------------------------------------------------
+FASKES_AKTIF = env_bool("FASKES_AKTIF", False)
 
 # ---------------------------------------------------------------------------
 # Header keamanan

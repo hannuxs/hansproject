@@ -8,6 +8,7 @@ urlpatterns = [
     path("", include("apps.web.urls")),
     path("akun/toko/", include("apps.pos.urls_owner")),
     path("akun/sim/", include("apps.sim.urls_owner")),
+    path("akun/faskes/", include("apps.faskes.urls_pengelola")),
     # Halaman warga SIM (tanpa login): /w/<kode>/, /surat/lacak/..., /surat/cek/...
     path("", include("apps.sim.urls_public")),
     path("akun/", include("apps.members.urls")),

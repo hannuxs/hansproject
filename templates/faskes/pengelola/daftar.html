@@ -1,0 +1,23 @@
+{% extends "akun/base.html" %}
+{% load static %}
+{% comment %}Semua puskesmas yang dikelola pelanggan ini. Bila hanya satu, view langsung membuka puskesmas itu.{% endcomment %}
+{% block title %}Puskesmas | HANS Project{% endblock %}
+{% block head_extra %}{{ block.super }}<link rel="stylesheet" href="{% static 'css/toko.css' %}">{% endblock %}
+{% block akun %}
+<p class="back-link"><a href="{% url 'akun:layanan' %}">{% icon "arrow-right" "icon-sm flip" %}<span>Layanan saya</span></a></p>
+<header class="dash-head">
+  <div>
+    <p class="eyebrow">Puskesmas</p>
+    <h1 class="akun-title">Puskesmas yang saya kelola</h1>
+  </div>
+</header>
+{% if items %}
+  <ul class="mini-list" role="list">
+    {% for f in items %}
+      <li><a href="{% url 'faskes:ringkasan' f.subdomain %}"><span><b>{{ f.nama }}</b><span class="muted small">{{ f.host }}</span></span><span class="status status-{% if f.aktif %}ok{% else %}off{% endif %}">{{ f.status_label }}</span></a></li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <p class="empty">Anda belum ditunjuk sebagai pengelola puskesmas mana pun.</p>
+{% endif %}
+{% endblock %}

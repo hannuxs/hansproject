@@ -58,10 +58,13 @@ NO_REASON = "(alasan tidak diisi)"
 # ---------------------------------------------------------------------------
 # Alamat toko
 # ---------------------------------------------------------------------------
-def subdomain_taken(name: str, *, exclude_store=None, exclude_order=None) -> bool:
-    """Nama sudah dipakai toko lain, atau sedang dipesan di pesanan yang belum selesai."""
+def subdomain_taken(name: str, *, exclude_store=None, exclude_order=None, exclude_faskes=None) -> bool:
+    """Nama sudah dipakai toko lain, puskesmas (apps.faskes), atau sedang dipesan di pesanan yang belum selesai."""
+    from apps.faskes.services import faskes_subdomain_taken
     from apps.members.models import Order
 
+    if faskes_subdomain_taken(name, exclude=exclude_faskes):
+        return True
     stores = Store.objects.filter(subdomain=name)
     if exclude_store is not None:
         stores = stores.exclude(pk=exclude_store.pk)
@@ -99,6 +102,10 @@ def activation_problem(order, *, approve_subdomain: bool = False) -> str:
         return "Pesanan ini belum punya alamat toko."
     if Store.objects.filter(subdomain=order.subdomain).exists():
         return f"Alamat {order.subdomain} sudah dipakai toko lain. Hubungi pelanggan untuk memilih alamat lain."
+    from apps.faskes.services import faskes_subdomain_taken
+
+    if faskes_subdomain_taken(order.subdomain):
+        return f"Alamat {order.subdomain} sudah dipakai puskesmas. Hubungi pelanggan untuk memilih alamat lain."
     return ""
 
 

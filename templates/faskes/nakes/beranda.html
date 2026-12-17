@@ -1,0 +1,22 @@
+{% extends "faskes/nakes/base.html" %}
+{% comment %}Tahap 2: hanya sapaan dan pengaturan akun. Pengisian data pasien dibuat di tahap berikutnya.{% endcomment %}
+{% block title %}Beranda — {{ faskes.nama }}{% endblock %}
+{% block body %}
+<header class="n-bar">
+  <div class="n-bar-in">
+    <span class="n-bar-name"><b>{{ faskes.nama }}</b><small class="n-muted">{{ nakes.nama }}</small></span>
+    <form method="post" action="{% url 'nakes:keluar' %}">{% csrf_token %}<button class="btn btn-sm btn-ghost" type="submit">{% icon "logout" %}<span>Keluar</span></button></form>
+  </div>
+</header>
+<main class="n-wrap">
+  <section class="n-card n-card-wide glass" aria-labelledby="halo">
+    <h1 id="halo" class="n-title">Halo, {{ nakes.nama }}</h1>
+    <p class="n-lead">Anda sudah masuk.</p>
+    <p class="alert" role="status">{% icon "info" %}<span>Pengisian data pasien belum tersedia. Fitur itu sedang dibuat.</span></p>
+    <div class="n-actions">
+      <a class="btn btn-ghost" href="{% url 'nakes:password' %}">{% icon "lock" %}<span>Ganti password</span></a>
+    </div>
+  </section>
+  <p class="n-foot">Keluar otomatis setelah 60 menit tidak dipakai. Selalu tekan <b>Keluar</b> bila memakai komputer bersama.</p>
+</main>
+{% endblock %}

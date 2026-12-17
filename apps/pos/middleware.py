@@ -33,8 +33,17 @@ class TlsAskMiddleware:
         if not _is_loopback(request.META.get("REMOTE_ADDR", "")) or request.META.get("HTTP_X_FORWARDED_FOR"):
             return HttpResponse(status=404)
         name = subdomains.subdomain_from_host(request.GET.get("domain", ""))
-        allowed = bool(name) and Store.objects.not_deleted().filter(subdomain=name).exists()
+        allowed = bool(name) and (Store.objects.not_deleted().filter(subdomain=name).exists() or _is_faskes(name))
         return HttpResponse("ok" if allowed else "tidak", status=200 if allowed else 404, content_type="text/plain")
+
+
+def _is_faskes(name: str) -> bool:
+    """Subdomain puskesmas (apps.faskes) juga butuh sertifikat HTTPS, selama modulnya dinyalakan."""
+    from django.conf import settings
+
+    from apps.faskes.models import Faskes
+
+    return settings.FASKES_AKTIF and Faskes.objects.filter(subdomain=name).exists()
 
 
 def _is_loopback(value: str) -> bool:
@@ -49,6 +58,10 @@ class StoreHostMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
+        if getattr(request, "faskes_subdomain", None):
+            # Alamat milik puskesmas: sudah diarahkan FaskesHostMiddleware (dipasang sebelum middleware ini).
+            request.store_subdomain = None
+            return self.get_response(request)
         name = subdomains.subdomain_from_host(request.get_host())
         request.store_subdomain = name
         if name is None:

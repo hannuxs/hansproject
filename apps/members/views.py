@@ -274,6 +274,8 @@ class _Services:
             menunggu=Count("surat_set", filter=Q(surat_set__status="diajukan"), distinct=True),
         ))
         self.surat_menunggu = sum(w.menunggu for w in self.wilayah)
+        # Puskesmas (robot CKG): hanya tampil bagi pengelola yang ditunjuk, dan hanya bila modulnya dinyalakan.
+        self.faskes = list(member.faskes_dikelola.all()) if settings.FASKES_AKTIF else []
         self.jasa_orders = list(member.orders.filter(package_category=Package.CATEGORY_SERVICE).exclude(
             status__in=(Order.STATUS_CANCELLED, Order.STATUS_DONE)
         ))

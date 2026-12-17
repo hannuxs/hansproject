@@ -19,7 +19,7 @@ from typing import Any, Callable
 
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import Model, QuerySet
+from django.db.models import Model, ProtectedError, QuerySet
 from django.http import Http404, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import path, reverse
@@ -257,9 +257,20 @@ class SectionDeleteView(SectionMixin, TemplateView):
     def post(self, request, *args, **kwargs):
         obj = self.get_object()
         label = str(obj)
-        with transaction.atomic():
-            obj.delete()
-            audit.record(request, AuditLog.ACTION_DELETE, target_type=self.section.singular, target_repr=label)
+        try:
+            with transaction.atomic():
+                obj.delete()
+                audit.record(request, AuditLog.ACTION_DELETE, target_type=self.section.singular, target_repr=label)
+        except ProtectedError as exc:
+            # Data yang dilindungi (mis. puskesmas milik pengelola ini) tidak boleh ikut terhapus.
+            blockers = sorted({f"{o._meta.verbose_name} '{o}'" for o in exc.protected_objects})
+            more = f" dan {len(blockers) - 3} lainnya" if len(blockers) > 3 else ""
+            messages.error(
+                request,
+                f"{self.section.singular.capitalize()} '{label}' tidak bisa dihapus karena masih terhubung dengan "
+                f"{', '.join(blockers[:3])}{more}. Pindahkan dulu ke pemilik lain.",
+            )
+            return redirect(self.section.url_name("list"))
         messages.success(request, f"{self.section.singular.capitalize()} '{label}' sudah dihapus.")
         return redirect(self.section.url_name("list"))
 

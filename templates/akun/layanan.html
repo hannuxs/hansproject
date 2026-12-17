@@ -50,6 +50,20 @@
   {% endif %}
 </section>
 
+{% if svc.faskes %}
+<section class="akun-card glass svc-row" aria-labelledby="l-faskes">
+  <div class="svc-head">
+    <span class="sol-icon" aria-hidden="true">{% icon "building" %}</span>
+    <div><h2 id="l-faskes">Puskesmas</h2><p class="muted small">Akun nakes untuk web pengisian Cek Kesehatan Gratis (CKG).</p></div>
+  </div>
+  <ul class="mini-list" role="list">
+    {% for f in svc.faskes %}
+      <li><a href="{% url 'faskes:ringkasan' f.subdomain %}"><span><b>{{ f.nama }}</b><span class="muted small">{{ f.host }}</span></span><span class="status status-{% if f.aktif %}ok{% else %}off{% endif %}">{{ f.status_label }}</span></a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 <section class="akun-card glass svc-row" aria-labelledby="l-jasa">
   <div class="svc-head">
     <span class="sol-icon" aria-hidden="true">{% icon "code" %}</span>

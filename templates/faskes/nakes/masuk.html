@@ -1,0 +1,21 @@
+{% extends "faskes/nakes/base.html" %}
+{% block title %}Masuk — {{ faskes.nama }}{% endblock %}
+{% block body %}
+<main class="n-center">
+  <div class="n-card glass">
+    <span class="n-logo" aria-hidden="true">{% icon "building" %}</span>
+    <p class="n-eyebrow">Nakes</p>
+    <h1 class="n-title">{{ faskes.nama }}</h1>
+    {% if error %}<p class="alert alert-error" role="alert">{% icon "alert" %}<span>{{ error }}</span></p>{% endif %}
+    <form method="post" class="n-form" novalidate>
+      {% csrf_token %}
+      {{ form.username.as_field_group }}
+      {{ form.password.as_field_group }}
+      <button class="btn btn-block" type="submit">{% icon "login" %}<span>Masuk</span></button>
+    </form>
+    <p class="n-note">Lupa password? Minta pengelola puskesmas membuatkan password baru.</p>
+    <p class="n-note">Demi keamanan data pasien, Anda keluar otomatis setelah 60 menit tidak dipakai, dan paling lama 12 jam setelah masuk.</p>
+  </div>
+  <p class="n-foot"><a href="{{ SITE_URL }}/" rel="noopener">HANS Project</a></p>
+</main>
+{% endblock %}

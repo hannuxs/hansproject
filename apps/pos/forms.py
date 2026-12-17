@@ -528,6 +528,10 @@ class StoreAdminForm(forms.ModelForm):
         name = subdomains.validate(self.cleaned_data["subdomain"])
         if Store.objects.filter(subdomain=name).exclude(pk=self.instance.pk).exists():
             raise ValidationError("Alamat ini sudah dipakai toko lain.")
+        from apps.faskes.services import faskes_subdomain_taken
+
+        if faskes_subdomain_taken(name):
+            raise ValidationError("Alamat ini sudah dipakai puskesmas.")
         return name
 
     def clean(self):

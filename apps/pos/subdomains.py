@@ -26,6 +26,7 @@ RESERVED = frozenset(
     blog news berita docs doc dokumentasi status statistik stats dev test tes uji staging demo beta alpha
     sandbox localhost local internal intranet secure security keamanan wpad git svn backup db database
     tambah baru daftar-toko
+    kemkes kemenkes satusehat sehat sehatindonesiaku puskesmas pkm faskes nakes dinkes bpjs
     """.split()
 )
 
@@ -34,16 +35,19 @@ def normalize(value: str) -> str:
     return (value or "").strip().lower().rstrip(".")
 
 
-def validate(value: str) -> str:
-    """Kembalikan nama yang sudah dirapikan, atau ValidationError dengan pesan ramah."""
+def validate(value: str, *, noun: str = "toko") -> str:
+    """Kembalikan nama yang sudah dirapikan, atau ValidationError dengan pesan ramah.
+
+    ``noun``: kata di pesan error ("toko", atau "puskesmas" untuk apps.faskes). Aturannya sama.
+    """
     name = normalize(value)
     suffix = "." + settings.STORE_BASE_DOMAIN
     if name.endswith(suffix):  # pelanggan mengetik alamat lengkap
         name = name[: -len(suffix)]
     if not name:
-        raise ValidationError("Isi nama alamat toko.")
+        raise ValidationError(f"Isi nama alamat {noun}.")
     if len(name) < 3 or len(name) > 30:
-        raise ValidationError("Nama alamat toko harus 3 sampai 30 karakter.")
+        raise ValidationError(f"Nama alamat {noun} harus 3 sampai 30 karakter.")
     if not SUBDOMAIN_RE.fullmatch(name):
         raise ValidationError(
             "Hanya boleh huruf kecil, angka, dan tanda minus (-), tanpa spasi. "

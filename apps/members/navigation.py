@@ -33,7 +33,7 @@ TABS = [
 ]
 
 # Halaman pengelolaan tiap solusi menandai menu "Layanan" sebagai menu aktif.
-SERVICE_KEYS = {"toko", "sim", "layanan"}
+SERVICE_KEYS = {"toko", "sim", "faskes", "layanan"}
 
 
 def akun_tabs(active: str, member) -> list[AkunTab]:

@@ -262,6 +262,9 @@ ERRORS = {
 def _error(request, status: int, key=None):
     title, text = ERRORS[key or status]
     context = {"error_code": status, "error_title": title, "error_text": text}
+    if getattr(request, "faskes_subdomain", None):
+        # Subdomain puskesmas: halaman error sederhana tanpa menu situs utama dan tanpa nama toko.
+        return HttpResponse(loader.render_to_string("faskes/error.html", context, request=request), status=status)
     if getattr(request, "store_subdomain", None):
         # Subdomain toko: halaman error sederhana tanpa menu situs utama.
         return HttpResponse(loader.render_to_string("kasir/error.html", context, request=request), status=status)

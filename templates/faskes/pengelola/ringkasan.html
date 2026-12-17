@@ -1,0 +1,43 @@
+{% extends "faskes/pengelola/base.html" %}
+{% comment %}
+  Akun nakes PER ORANG (nama pengguna + password dari pengelola). Nama nakes nanti dicatat sebagai
+  petugas di setiap pekerjaan, jadi satu akun tidak boleh dipakai bergantian.
+{% endcomment %}
+{% block faskes %}
+<section class="akun-card glass" aria-labelledby="nakes-title">
+  <div class="card-head">
+    <h2 id="nakes-title">{% icon "users" %} Akun nakes ({{ rows|length }})</h2>
+  </div>
+  <p class="muted">Nakes masuk di <a href="{{ faskes.nakes_url }}" target="_blank" rel="noopener">{{ faskes.host }}</a>. <b>Buat satu akun untuk setiap nakes</b> dan jangan dipakai bergantian: nama di akun itulah yang dicatat sebagai petugas.</p>
+  {% if rows %}
+    <ul class="mini-list" role="list">
+      {% for n in rows %}
+        <li><a href="{% url 'faskes:nakes' faskes.subdomain n.pk %}">
+          <span><b>{{ n.label }}</b><small class="muted">{% if n.perangkat %}{{ n.perangkat }} perangkat sedang masuk{% else %}tidak sedang masuk{% endif %} · terakhir masuk {{ n.terakhir_masuk|date:"j M, H:i"|default:"belum pernah" }}</small></span>
+          {% if not n.aktif %}<span class="status status-off">Nonaktif</span>{% elif n.terkunci %}<span class="status status-wait">Terkunci</span>{% elif n.wajib_ganti_password %}<span class="status status-wait">Belum ganti password</span>{% endif %}
+        </a></li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="empty">Belum ada akun nakes. Buat di bawah.</p>
+  {% endif %}
+</section>
+
+<section class="akun-card glass" aria-labelledby="baru-title">
+  <h2 id="baru-title">{% icon "plus" %} Tambah akun nakes</h2>
+  {% if rows|length >= max_nakes %}
+    <p class="empty">Sudah {{ max_nakes }} akun (batas per puskesmas). Nonaktifkan akun yang tidak dipakai.</p>
+  {% elif faskes.aktif %}
+    <form method="post" class="akun-form" novalidate autocomplete="off">
+      {% csrf_token %}
+      {% if form.non_field_errors %}<div class="alert alert-error" role="alert">{% icon "alert" %}<div>{{ form.non_field_errors }}</div></div>{% endif %}
+      {{ form.nama.as_field_group }}
+      {{ form.username.as_field_group }}
+      {{ form.password.as_field_group }}
+      {{ form.password2.as_field_group }}
+      <div class="akun-actions"><button class="btn" type="submit">{% icon "check" %}<span>Buat akun</span></button></div>
+    </form>
+    <p class="field-help">Berikan nama pengguna dan password awal secara langsung, jangan lewat grup chat. Nakes wajib mengganti password saat pertama masuk.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,37 @@
+{% extends "akun/base.html" %}
+{% load static %}
+{% comment %}
+  Halaman pengelola puskesmas (hansproject.app/akun/faskes/<alamat>/...). Pribadi: no-store & noindex.
+  Tidak menampilkan data pasien.
+{% endcomment %}
+{% block title %}{{ page_title }} | Puskesmas | HANS Project{% endblock %}
+{% block head_extra %}{{ block.super }}<link rel="stylesheet" href="{% static 'css/toko.css' %}">{% endblock %}
+{% block akun %}
+<p class="back-link"><a href="{% url 'akun:layanan' %}">{% icon "arrow-right" "icon-sm flip" %}<span>Layanan saya</span></a></p>
+
+<header class="akun-card glass toko-head">
+  <div class="toko-id">
+    <span class="avatar" aria-hidden="true">{% icon "building" %}</span>
+    <div class="toko-id-text">
+      <h1 class="akun-title">{{ faskes.nama }}</h1>
+      <p class="muted">Anda pengelola akun nakes di puskesmas ini.</p>
+    </div>
+    <span class="status status-{% if faskes.aktif %}ok{% else %}off{% endif %}">{{ faskes.status_label }}</span>
+  </div>
+  <div class="toko-links">
+    <div class="toko-url">
+      <span class="muted">Alamat web nakes</span>
+      <a href="{{ faskes.nakes_url }}" target="_blank" rel="noopener"><b>{{ faskes.host }}</b> {% icon "external" "icon-sm" %}</a>
+    </div>
+  </div>
+</header>
+
+{% if not faskes.aktif %}
+  <p class="alert alert-error" role="alert">{% icon "lock" %}<span>Puskesmas ini sedang dinonaktifkan oleh admin HANS Project. Nakes tidak bisa masuk. Data tetap tersimpan.</span></p>
+{% endif %}
+{% if faskes.catatan_admin %}
+  <div class="admin-note"><b>{% icon "chat" %} Catatan dari kami</b><p>{{ faskes.catatan_admin|linebreaksbr }}</p></div>
+{% endif %}
+
+{% block faskes %}{% endblock %}
+{% endblock %}

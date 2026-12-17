@@ -37,7 +37,8 @@ class MaintenanceMiddleware:
         return maintenance_response(request, site)
 
     def _exempt(self, request, site) -> bool:
-        if getattr(request, "store_subdomain", None):
+        if getattr(request, "store_subdomain", None) or getattr(request, "faskes_subdomain", None):
+            # Subdomain toko dan puskesmas: tetap jalan bila cakupannya "Website utama saja".
             return site.maintenance_scope != site.SCOPE_ALL
         path = request.path_info
         return path.startswith(self.panel_prefix) or path in ("/sehat/", "/robots.txt")
